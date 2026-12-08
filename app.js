@@ -1,6 +1,6 @@
 const API=location.origin,WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
 const $=s=>document.querySelector(s), qsa=s=>[...document.querySelectorAll(s)];
-let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSockets=[],currentTf='1h',aiOn=false,aiTimer=null;
+let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSocket=null,currentTf='1h',aiOn=false,aiTimer=null;
 let sim=JSON.parse(localStorage.getItem('jcPaperV3')||'null')||{balance:1000,positions:[],orders:[]};
 let vip=localStorage.getItem('jiachengPlan')==='vip';
 const fmt=(x,d=2)=>Number(x||0).toLocaleString(undefined,{maximumFractionDigits:d}), pct=x=>(x>=0?'+':'')+fmt(x,2)+'%';
@@ -40,6 +40,7 @@ function connectTicker(){
   ticker.onopen=()=>ticker.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.tickers',event:'subscribe',payload:pairs.map(x=>x[1])}));
   ticker.onmessage=e=>{try{const z=JSON.parse(e.data);if(z.channel!=='futures.tickers')return;const arr=Array.isArray(z.result)?z.result:[z.result];arr.filter(Boolean).forEach(x=>{if(mkt[x.contract])Object.assign(mkt[x.contract],{last:+x.last||0,change:+x.change_percentage||0,vol:+x.volume_24h_quote||0,high:+x.high_24h||0,low:+x.low_24h||0})});updatePrices();checkStops();}catch{}};
   ticker.onerror=()=>setStatus('● 实时重连中');
+  ticker.onclose=()=>{if(ticker&&ticker.readyState===WebSocket.CLOSED){setTimeout(()=>connectTicker(),1200)}};
 }
 function closeCandles(){try{candleSocket?.close()}catch{};candleSocket=null}
 function connectCandles(){
@@ -48,6 +49,7 @@ function connectCandles(){
   s.onopen=()=>pairs.forEach(p=>s.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[currentTf,p[1]]})));
   s.onmessage=e=>{try{const z=JSON.parse(e.data);if(z.channel!=='futures.candlesticks'||!z.result)return;const rows=Array.isArray(z.result)?z.result:[z.result];rows.forEach(r=>{const name=Array.isArray(r)?String(r[6]||''):String(r.n||'');const symbol=name.includes('_')?name.split('_').slice(1).join('_'):selected;const rawT=Array.isArray(r)?+r[0]:+r.t;const v=Array.isArray(r)?{t:rawT<1e12?rawT*1000:rawT,o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:rawT<1e12?rawT*1000:rawT,o:+r.o,h:+r.h,l:+r.l,c:+r.c};if(!v.t||!v.c)return;let a=bars[symbol]||[],i=a.findIndex(q=>q.t===v.t);if(i>=0)a[i]=v;else a.push(v);bars[symbol]=a.sort((a,b)=>a.t-b.t).slice(-120);if(symbol===selected){drawChart();updateSignal()}})}catch{}};
   s.onerror=()=>setStatus('● K线重连中');
+  s.onclose=()=>{if(s===candleSocket&&pairs.length){setTimeout(()=>{if(s===candleSocket)connectCandles()},1200)}};
 }
 async function getBars(s){
   const d=await api('/api/gate/candlesticks?contract='+encodeURIComponent(s)+'&interval='+encodeURIComponent(currentTf)+'&limit=120');
