@@ -47,8 +47,13 @@ function decide(frames,p){
   const stretchPenalty=stretch/w;
   // 只有多周期真正一致且质量足够高才进入 90+；99 仅保留给极端强一致行情。
   const raw=base*.48+agreement*24+qualityAvg*.48-stretchPenalty;
+  const micro=info["5m"];
+  // 实时评分：即使5分钟K线尚未收盘，也用当前最新价相对5m EMA20的即时偏移参与评分。
+  const microAtr=Math.max(micro?.atr||0,Math.max(p,1)*0.0005);
+  const tickBias=micro?clamp(((p-(micro.e20||p))/microAtr)*4,-8,8):0;
+  const tickDirection=side==="LONG"?tickBias:-tickBias;
   const confidence=clamp((agreement-.5)*28,0,14);
-  return clamp(raw+confidence,0,99);
+  return clamp(raw+confidence+tickDirection,0,99);
  };
  const modes=[];
  for(const mode of ["short","mid","long"])for(const side of ["LONG","SHORT"]){
