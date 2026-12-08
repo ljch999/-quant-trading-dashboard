@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>佳成量化交易</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header class="topbar"><div class="brand"><div class="logo">佳</div><div><strong>佳成量化交易</strong><small>GATE USDT PERPETUAL · PAPER ENGINE</small></div></div><div class="topstats"><span id="status">● CONNECTING</span><span>SIMULATION ONLY</span></div></header>
+<header class="topbar"><div class="brand"><div class="logo">佳</div><div><strong>佳成量化交易</strong><small>GATE USDT PERPETUAL · PAPER ENGINE</small></div></div><div class="topstats"><span id="status">● CONNECTING</span><span id="planBadge" class="plan-badge free">免费版</span><button id="planToggle" class="plan-toggle">切换VIP</button></div></header>
 <div class="layout"><aside class="sidebar"><div class="side-section">TRADING</div><button class="nav active">▦ 市场</button><button class="nav">◈ 策略</button><button class="nav">⌁ 回测</button><button class="nav">⚙ 风控</button><button class="nav">◎ AI AUTO</button><div class="side-foot">LIVE DATA<br><b>Gate Futures</b><br>Top 10 turnover</div></aside>
 <main>
-<section class="market-strip"><div class="strip-title"><b>热门合约 TOP 10</b><span>按 24H 成交额实时排序</span></div><div id="overview" class="strip-stats"></div></section>
+<section class="plan-banner"><div><b id="planTitle">免费版</b><span id="planDesc">基础行情 · K线 · 模拟交易</span></div><button id="upgradeBtn">开通VIP</button></section><section class="market-strip"><div class="strip-title"><b>热门合约 TOP 10</b><span>按 24H 成交额实时排序</span></div><div id="overview" class="strip-stats"></div></section>
 <section class="workspace">
 <div class="charts-panel panel"><div class="panel-head"><div><b id="selectedMarketLabel">BTC/USDT</b><span>USDT PERPETUAL · LIVE</span></div><div class="chart-tools"><select id="marketSelect"></select><select id="tf"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select><button id="refresh">↻</button></div></div>
 <div class="hero-price"><strong id="heroPrice">--</strong><span id="heroChange">--</span></div><div id="markets" class="market-grid"></div></div>
