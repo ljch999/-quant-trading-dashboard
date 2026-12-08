@@ -1,6 +1,6 @@
 const{createClient}=require("redis");const R=process.env.REDIS_URL,G="https://api.gateio.ws/api/v4/futures/usdt";const r=createClient({url:R});r.on("error",e=>console.error(e.message));
 let decisionLogAt=0;
-let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0,pendingSide:"WAIT",pendingCount:0};
+let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0,pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0};
 const H={"User-Agent":"Jiacheng-AI-Master/4.0","Accept":"application/json"};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate "+x.status);return x.json()};const safe=async u=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000);try{const x=await fetch(u,{headers:H,signal:ctl.signal});if(!x.ok)throw Error("Gate "+x.status);return await x.json()}catch(e){console.error("Market data:",e.name==="AbortError"?"timeout":e.message);return[]}finally{clearTimeout(tm)}};
 const P=x=>Array.isArray(x)&&x.length>=6?{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]}:x&&typeof x==="object"&&x.t!=null?{t:+x.t,v:+x.v||0,c:+x.c,h:+x.h,l:+x.l,o:+x.o}:null;
@@ -58,7 +58,7 @@ function decide(frames,p){
  const gap=best.score-modes[1].score;if(best.score<68||gap<3){const reason=best.score<68?best.side+"评分 "+best.score.toFixed(1)+" < 68 开仓线":"多空分差 "+gap.toFixed(1)+" < 3";return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,waitReason:reason,analysis};}
  const q=best.best;return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),hLongScore:Number(hLongScore.toFixed(1)),hShortScore:Number(hShortScore.toFixed(1)),hBias,at:q.atr,text:"短线快进快出："+q.tf+" · "+q.strategy+" · "+q.side+" · 1h方向过滤 + 30m环境 + 15m确认 + 5m执行",analysis,evidence:q,regime:"short",marketRegime:regime};
 }
-function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0}};
+function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 const FEE=.0005,SLIP=.00015;
 function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side;s.decision=p.side==="LONG"?"LONG":"SHORT";s.decisionText="AI决策：已平仓 · "+(p.side==="LONG"?"做多":"做空")+" · "+reason+" · 本次盈亏 "+(u-fee>=0?"+":"")+(u-fee).toFixed(2)+"U";} 
@@ -84,8 +84,8 @@ async function tick(){
 q.reverseConfirmed=q.side!=="WAIT"&&q.score>=74&&(q.text.includes("趋势跟随")||q.text.includes("突破"));
 s.decision=q.side;
 if(Date.now()-decisionLogAt>=5000){
-  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score<68?"评分低于开仓线":q.score>=88?"强信号可直接执行":(s.pendingSide===q.side?"等待第二次确认":"首次确认"));
-  console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"1h",q.hBias||"—");
+  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score<68?"评分低于开仓线":q.score>=92?"强信号可直接执行":q.score>=84&&s.pendingSide===q.side&&s.pendingCount>=1?"灵活确认可执行":(s.pendingSide===q.side?"等待确认":"首次确认"));
+  console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"确认",s.pendingSide,s.pendingCount,"enabled",s.enabled,"allocated",s.allocated.toFixed(2),"1h",q.hBias||"—");
   decisionLogAt=Date.now();
 }
 const active=s.positions[0];
@@ -224,8 +224,18 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  const lastExitOrder=s.orders.at(-1)?.text||"";
  const exitWait=lastExitOrder.includes("止损")?30000:lastExitOrder.includes("动量衰减")||lastExitOrder.includes("信号快速衰减")?18000:12000;
  const exitCooldown=Date.now()-(s.lastExit||0)<(s.lastExitSide?exitWait:0);
- if(q.side!=="WAIT"&&q.score>=68&&!exitCooldown){if(s.pendingSide===q.side)s.pendingCount=(s.pendingCount||0)+1;else{s.pendingSide=q.side;s.pendingCount=1}}else{s.pendingSide="WAIT";s.pendingCount=0}
- if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>15000&&s.allocated>0&&(s.pendingCount>=2||q.score>=88)){
+ const pendingNow=Date.now(),pendingGrace=9000;
+ if(q.side!=="WAIT"&&q.score>=68&&!exitCooldown){
+  if(s.pendingSide===q.side){s.pendingCount=(s.pendingCount||0)+1;s.pendingBestScore=Math.max(s.pendingBestScore||0,q.score)}
+  else{s.pendingSide=q.side;s.pendingCount=1;s.pendingBestScore=q.score}
+  s.pendingLastAt=pendingNow;
+ }else if(q.side!=="WAIT"&&q.score>=68&&s.pendingSide!==q.side){
+  s.pendingSide=q.side;s.pendingCount=1;s.pendingBestScore=q.score;s.pendingLastAt=pendingNow;
+ }else if(s.pendingSide!=="WAIT"&&pendingNow-(s.pendingLastAt||0)<=pendingGrace){
+  /* 短暂 WAIT 不清零确认，避免实时评分抖动反复打回首次确认。 */
+ }else{s.pendingSide="WAIT";s.pendingCount=0;s.pendingLastAt=0;s.pendingBestScore=0}
+ const adaptiveEntryReady=q.side!=="WAIT"&&s.pendingSide===q.side&&(s.pendingCount>=2||q.score>=92||(q.score>=84&&s.pendingCount>=1));
+ if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>15000&&s.allocated>0&&adaptiveEntryReady){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const oppositePositions=s.positions.filter(p=>p.side!==q.side);
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
