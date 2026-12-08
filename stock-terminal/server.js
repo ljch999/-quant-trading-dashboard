@@ -34,7 +34,7 @@ async function api(u,res){
     }
     if(u.pathname==='/api/quote'){
       const code=u.searchParams.get('code')||'600519';
-      const x=await json('https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid='+secid(code)+'&fields=f57,f58,f43,f44,f45,f46,f47,f48,f49,f50,f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f116,f117,f162,f163,f164,f165,f167,f168');
+      const x=await json('https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid='+secid(code)+'&fields=f57,f58,f43,f44,f45,f46,f47,f48,f49,f50,f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f116,f117,f162,f163,f164,f165,f167,f168,f169,f170');
       return out(res,x.data||demo[code]||{name:code});
     }
     if(u.pathname==='/api/kline'){
