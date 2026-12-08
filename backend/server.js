@@ -10,9 +10,8 @@ const BASE=(process.env.GATE_BASE_URL||'https://api.gateio.ws/api/v4').replace(/
 const KEY=process.env.GATE_API_KEY;
 const SECRET=process.env.GATE_API_SECRET;
 const LIVE=process.env.GATE_LIVE_TRADING==='true';
-
-// Render runs this service with rootDir=backend. Serve the dashboard from the repo root.
 const FRONTEND=path.resolve(process.cwd(),'..');
+
 app.use(express.static(FRONTEND));
 
 function sign(method,pathName,query='',body=''){
@@ -35,12 +34,7 @@ async function gatePrivate(method,pathName,query='',body=''){
 
 function safeError(e){return e instanceof Error?e.message:'Unknown error';}
 
-app.get('/api/health',(req,res)=>res.json({
-  ok:true,
-  liveTrading:LIVE,
-  configured:Boolean(KEY&&SECRET),
-  mode:LIVE?'LIVE':'PAPER'
-}));
+app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),mode:LIVE?'LIVE':'PAPER'}));
 
 app.get('/api/gate/account',async(req,res)=>{
   try{res.json(await gatePrivate('GET','/futures/usdt/accounts'))}
@@ -57,15 +51,13 @@ app.get('/api/gate/orders',async(req,res)=>{
   catch(e){res.status(500).json({ok:false,error:safeError(e)})}
 });
 
-// Live order placement stays locked to prevent accidental real-money orders.
 app.post('/api/gate/order',async(req,res)=>{
-  return res.status(403).json({
-    ok:false,
-    error:'Live order placement is locked. Set up and test paper trading first.'
-  });
+  res.status(403).json({ok:false,error:'Live order placement is locked. Paper trading only.'});
 });
 
-app.get('*',(req,res)=>{
+// Express 5 does not accept the old app.get('*') pattern.
+// Use a final middleware for SPA fallback instead.
+app.use((req,res)=>{
   if(req.path.startsWith('/api/')) return res.status(404).json({ok:false,error:'API route not found'});
   res.sendFile(path.join(FRONTEND,'index.html'));
 });
