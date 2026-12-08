@@ -9,3 +9,23 @@ services:
     region: singapore
     autoDeploy: true
     envVars: []
+  - type: keyvalue
+    name: jiacheng-btc-automation-state
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+  - type: worker
+    name: jiacheng-btc-automation-worker
+    runtime: node
+    rootDir: stock-terminal
+    buildCommand: npm install
+    startCommand: npm run worker
+    plan: free
+    region: singapore
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          name: jiacheng-btc-automation-state
+          type: keyvalue
+          property: connectionString
