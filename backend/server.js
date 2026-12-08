@@ -154,7 +154,7 @@ app.post('/api/ai/analyze',async(req,res)=>{
       '当前账户风险设置：单笔风险 '+risk+'%，最大日亏损 '+daily+'%。',
       '只允许从给出的 TOP 10 标的中选择。弱信号必须 WAIT。',
       '输出必须是严格 JSON，不要 Markdown，不要额外文字。',
-      'JSON格式：{"action":"LONG|SHORT|WAIT","symbol":"BTC_USDT或空","confidence":0-100,"leverage":1-100,"riskPct":0.1-5,"tpPct":0.1-10,"slPct":0.1-5,"strategy":"趋势|动量|突破|均值回归|综合","reason":"简短中文理由"}',
+      'JSON格式：{"action":"LONG|SHORT|WAIT","symbol":"BTC_USDT或空","confidence":0-100,"leverage":1-100,"riskPct":0.1-5,"tpPct":0.1-10,"slPct":0.1-5,"strategy":"趋势|动量|突破|均值回归|综合","reason":"简短中文理由","marketMessage":"给用户看的实时市场重点消息，简短中文"}',
       '要求：杠杆随信号强度和波动率调整；波动率突然升高时降低杠杆；置信度低于70优先WAIT；不要为了交易而交易。',
       '市场数据：'+JSON.stringify(market),
       '当前模拟持仓：'+JSON.stringify(positions)
@@ -169,6 +169,7 @@ app.post('/api/ai/analyze',async(req,res)=>{
     }
     if(!decision) throw new Error('AI returned invalid JSON');
     decision.action=['LONG','SHORT','WAIT'].includes(decision.action)?decision.action:'WAIT';
+    decision.marketMessage=String(decision.marketMessage||decision.reason||'AI正在等待有效市场信号').slice(0,180);
     decision.confidence=Math.max(0,Math.min(100,Number(decision.confidence)||0));
     decision.leverage=Math.max(1,Math.min(100,Math.round(Number(decision.leverage)||1)));
     decision.riskPct=Math.max(.1,Math.min(5,Number(decision.riskPct)||risk));
