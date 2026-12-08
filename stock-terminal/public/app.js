@@ -8,25 +8,50 @@ function ema(a,n){if(!a.length)return 0;let e=a[0],k=2/(n+1);for(let i=1;i<a.len
 function macd(a){return ema(a,12)-ema(a,26)}function rsi(a,n=14){if(a.length<n+1)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)g+=d;else l-=d}return l?100-100/(1+g/l):100}
 function atr(cs,n=14){if(cs.length<n+1)return 0;let s=0;for(let i=cs.length-n;i<cs.length;i++)s+=Math.max(cs[i].h-cs[i].l,Math.abs(cs[i].h-cs[i-1].c),Math.abs(cs[i].l-cs[i-1].c));return s/n}
 function closes(cs){return cs.map(x=>x.c)}
-function strategy(){let a=tf.h1,b=tf.m15,c=tf.m5;if(a.length<60||b.length<40||c.length<35){$('signal').textContent='WAIT';$('score').textContent='等待多周期数据';return null}
-let ah=closes(a),bm=closes(b),cm=closes(c),h1fast=ema(ah,20),h1slow=ema(ah,50),m15f=ema(bm,9),m15s=ema(bm,21),m15m=macd(bm),m15r=rsi(bm),c5=cm.at(-1),p5=cm.at(-2),e21=ema(cm,21),prevE21=ema(cm.slice(0,-1),21),at=atr(c),vol=sma(c.map(x=>+x.v||0),20),v5=+c5.v||0;
-let longTrend=h1fast>h1slow*(1.0015),shortTrend=h1fast<h1slow*(0.9985),longMom=m15f>m15s&&m15m>0&&m15r>=52&&m15r<=70,shortMom=m15f<m15s&&m15m<0&&m15r>=30&&m15r<=48;
-let near=Math.abs(c5.c-e21)/c5.c<=0.0025, reclaimLong=c5.c>e21&&p5.c<=prevE21, reclaimShort=c5.c<e21&&p5.c>=prevE21,volOk=v5>=vol*1.05,atrPct=at/c5.c*100,volatility=atrPct>=0.05;
-let longEntry=near&&reclaimLong&&volOk&&volatility,shortEntry=near&&reclaimShort&&volOk&&volatility;
-let score=0;if(longTrend)score+=30;if(shortTrend)score-=30;if(longMom)score+=25;if(shortMom)score-=25;if(longEntry)score+=30;if(shortEntry)score-=30;if(volatility)score+=(score>=0?15:-15);
-let sig=(score>=75&&longTrend&&longMom&&longEntry)?'LONG':(score<=-75&&shortTrend&&shortMom&&shortEntry)?'SHORT':'WAIT';
-$('s1').textContent=longTrend?'多头趋势：EMA20 > EMA50':shortTrend?'空头趋势：EMA20 < EMA50':'震荡/趋势不足';$('s1').className=longTrend?'up':shortTrend?'down':'';
-$('s2').textContent=longMom?'多头确认：EMA/MACD/RSI':shortMom?'空头确认：EMA/MACD/RSI':'动量未完全确认';$('s2').className=longMom?'up':shortMom?'down':'';
-$('s3').textContent=longEntry?'多头回踩收回 + 放量':shortEntry?'空头回踩收回 + 放量':'等待5M回踩确认';$('s3').className=longEntry?'up':shortEntry?'down':'';
-$('s4').textContent=fmt(atrPct,3)+'% ATR · '+(volatility?'波动达标':'波动偏低');$('s4').className=volatility?'up':'';
-lastScore=score;$('signal').textContent=paused?'PAUSED':sig;$('signal').className=sig==='LONG'?'up':sig==='SHORT'?'down':'';$('score').textContent='评分 '+(score>=0?'+':'')+score;
-lastSignal=sig;if(autoTrading&&sig!=='WAIT'&&!paused&&$('auto').checked&&Date.now()-lastAuto>15000){lastAuto=Date.now();openPaper(sig,at)}
-renderPaper();return{sig,at}}
+function strategy(){
+  let a=tf.h1,b=tf.m15,c=tf.m5;
+  if(a.length<60||b.length<40||c.length<35){$('signal').textContent='WAIT';$('score').textContent='等待多周期数据';lastScore=0;lastSignal='WAIT';return null}
+  let ah=closes(a),bm=closes(b),cm=closes(c),price=cm.at(-1).c;
+  let h20=ema(ah,20),h50=ema(ah,50),m9=ema(bm,9),m21=ema(bm,21),mm=macd(bm),mr=rsi(bm);
+  let e21=ema(cm,21),e55=ema(cm,55),at=atr(c),vol=sma(c.map(x=>+x.v||0),20),v5=+cm.at(-1).v||0;
+  let prev=cm.at(-2), prevE=ema(cm.slice(0,-1),21), atrPct=at/price*100;
+  let near=Math.abs(price-e21)/price<=0.0035, reclaimL=price>e21&&prev.c<=prevE, reclaimS=price<e21&&prev.c>=prevE;
+  let volumeOk=v5>=vol*1.03, volatility=atrPct>=0.04;
+  let trendL=h20>h50,trendS=h20<h50,momL=m9>m21&&mm>0&&mr>=50&&mr<=72,momS=m9<m21&&mm<0&&mr>=28&&mr<=50;
+  let pullL=trendL&&momL&&near&&reclaimL&&volumeOk&&volatility;
+  let pullS=trendS&&momS&&near&&reclaimS&&volumeOk&&volatility;
+  let breakoutL=trendL&&momL&&price>Math.max(...cm.slice(-20,-1).map(x=>x.h))&&volumeOk&&volatility;
+  let breakoutS=trendS&&momS&&price<Math.min(...cm.slice(-20,-1).map(x=>x.l))&&volumeOk&&volatility;
+  let trendL2=trendL&&momL&&price>e55&&volatility;
+  let trendS2=trendS&&momS&&price<e55&&volatility;
+  let candidates=[
+    {name:'趋势回踩',side:'LONG',ok:pullL,score:trendL&&momL?72:0,quality:pullL?18:0},
+    {name:'趋势回踩',side:'SHORT',ok:pullS,score:trendS&&momS?-72:0,quality:pullS?18:0},
+    {name:'趋势突破',side:'LONG',ok:breakoutL,score:trendL&&momL?76:0,quality:breakoutL?16:0},
+    {name:'趋势突破',side:'SHORT',ok:breakoutS,score:trendS&&momS?-76:0,quality:breakoutS?16:0},
+    {name:'趋势跟随',side:'LONG',ok:trendL2,score:trendL&&momL?62:0,quality:trendL2?10:0},
+    {name:'趋势跟随',side:'SHORT',ok:trendS2,score:trendS&&momS?-62:0,quality:trendS2?10:0}
+  ];
+  let best=candidates.filter(x=>x.ok).sort((x,y)=>Math.abs(y.score+y.quality)-Math.abs(x.score+x.quality))[0];
+  let score=best?best.score+best.quality:0;
+  if(!volatility)score=0;
+  let sig=best&&volatility?best.side:'WAIT';
+  let label=best?best.name:'等待机会';
+  $('s1').textContent=trendL?'多头趋势':trendS?'空头趋势':'趋势不明确';$('s1').className=trendL?'up':trendS?'down':'';
+  $('s2').textContent=momL?'多头动量':momS?'空头动量':'动量等待';$('s2').className=momL?'up':momS?'down':'';
+  $('s3').textContent=best?label+' · '+best.side:'等待策略触发';$('s3').className=sig==='LONG'?'up':sig==='SHORT'?'down':'';
+  $('s4').textContent=fmt(atrPct,3)+'% ATR · '+(volatility?'风险可交易':'波动过低');$('s4').className=volatility?'up':'';
+  lastScore=score;lastSignal=sig;
+  $('signal').textContent=paused?'PAUSED':sig;$('signal').className=sig==='LONG'?'up':sig==='SHORT'?'down':'';
+  $('score').textContent=best?'自动择优 · '+label+' · 评分 '+(score>=0?'+':'')+score:'自动择优 · 等待';
+  if(autoTrading&&sig!=='WAIT'&&!paused&&$('auto').checked&&Date.now()-lastAuto>15000){lastAuto=Date.now();openPaper(sig,at)}
+  renderPaper();return{sig,at,strategy:label,score}
+}
 function renderTicker(){let p=+ticker.last||0,ch=+ticker.change_percentage||0;$('price').textContent=fmt(p);$('change').textContent=(ch>=0?'+':'')+fmt(ch,2)+'%';$('change').className=ch>=0?'up':'down';$('mark').textContent='标记 '+fmt(ticker.mark_price);$('status').textContent='Gate实时'}
 function fastRender(){cancelAnimationFrame(renderTimer);renderTimer=requestAnimationFrame(()=>{renderTicker();strategy();draw()})}
 function updateTrade(tr){let price=+tr.price||0,tm=+(tr.create_time_ms||tr.create_time||0);if(!price||!tm||tr.id===lastTradeId)return;lastTradeId=tr.id;let sec=Math.floor(tm/1000),step=60,t=Math.floor(sec/step)*step,c=tf.m5.at(-1);if(c&&c.t===t){c.c=price;c.h=Math.max(c.h,price);c.l=Math.min(c.l,price)}else if(!c||t>c.t){tf.m5.push({t,o:price,h:price,l:price,c:price,v:0});tf.m5=tf.m5.slice(-500)}if(interval==='5m'){candles=tf.m5}ticker.last=String(price);fastRender();check()}
 function renderPaper(){let p=paper,price=+ticker.last||0;$('equity').textContent='$'+fmt(p.equity);$('pnl').textContent='$'+fmt(p.realized);let n=p.wins+p.losses;$('win').textContent=n?fmt(p.wins/n*100,1)+'%':'0%';$('dd').textContent=fmt(p.maxdd,2)+'%';$('count').textContent=p.orders.length;if(!p.positions.length)$('position').textContent=autoTrading?'自动化运行中 · 等待入场机会':'空仓 · 等待唯一策略信号';else $('position').innerHTML='<b>策略仓位 '+p.positions.length+' 个 · 多空可同时叠加</b><br>'+p.positions.slice(-8).reverse().map(x=>{let d=x.side==='LONG'?1:-1,fp=(price-x.entry)*x.qty*d;return '<span class="'+(x.side==='LONG'?'up':'down')+'">'+x.side+' · '+fmt(x.qty,5)+' BTC · '+x.lev+'x</span> · '+fmt(x.entry)+' · 浮盈亏 <span class="'+(fp>=0?'up':'down')+'">$'+fmt(fp)+'</span>'}).join('<br>')+'<br><small>唯一策略自动管理，全部为本地模拟</small>';$('orderList').innerHTML=p.orders.length?p.orders.slice(-12).reverse().map(o=>'<div class="orow"><span>'+o.time+' · '+o.text+'</span><b class="'+(o.pnl>=0?'up':'down')+'">'+(o.pnl!=null?'$'+fmt(o.pnl):'')+'</b></div>').join(''):'<div class="empty">暂无策略成交</div>'}
-function openPaper(side,at){let margin=Math.max(1,+$('margin').value||100),price=+ticker.last;if(!price||!at)return;let risk=at*1.2,tp1=at*1.5,tp2=at*2.2,atrPct=at/price*100;let useLev=lev;if(autoTrading){useLev=lastScore>=95?20:lastScore>=85?10:5;if(atrPct>=1)useLev=Math.min(useLev,5);if(atrPct>=2)useLev=1}let qty=margin*useLev/price,sl=side==='LONG'?price-risk:price+risk,tp=side==='LONG'?price+tp2:price-tp2;let pos={id:Date.now()+Math.random(),side,entry:price,qty,lev:useLev,margin,sl,tp,risk,tp1,breakeven:false};paper.positions.push(pos);paper.orders.push({time:new Date().toLocaleTimeString(),text:'策略自动开'+(side==='LONG'?'多':'空')+' '+useLev+'x · '+(autoTrading?'动态杠杆':'手动杠杆')+' · ATR风控'});save();renderPaper()}
+function openPaper(side,at){let margin=Math.max(1,+$('margin').value||100),price=+ticker.last;if(!price||!at)return;let risk=at*1.2,tp1=at*1.5,tp2=at*2.2,atrPct=at/price*100;let useLev=lev;if(autoTrading){useLev=Math.abs(lastScore)>=90?20:Math.abs(lastScore)>=78?10:5;if(atrPct>=0.8)useLev=Math.min(useLev,5);if(atrPct>=1.5)useLev=1}let qty=margin*useLev/price,sl=side==='LONG'?price-risk:price+risk,tp=side==='LONG'?price+tp2:price-tp2;let pos={id:Date.now()+Math.random(),side,entry:price,qty,lev:useLev,margin,sl,tp,risk,tp1,breakeven:false};paper.positions.push(pos);paper.orders.push({time:new Date().toLocaleTimeString(),text:'策略自动开'+(side==='LONG'?'多':'空')+' '+useLev+'x · '+(autoTrading?'动态杠杆':'手动杠杆')+' · ATR风控'});save();renderPaper()}
 function closePosition(pos,reason='策略平仓'){let price=+ticker.last,d=pos.side==='LONG'?1:-1,pnl=(price-pos.entry)*pos.qty*d;paper.realized+=pnl;paper.equity+=pnl;if(pnl>=0)paper.wins++;else paper.losses++;paper.peak=Math.max(paper.peak,paper.equity);paper.maxdd=Math.max(paper.maxdd,(paper.peak-paper.equity)/paper.peak*100);paper.orders.push({time:new Date().toLocaleTimeString(),text:reason+' '+pos.side,pnl});paper.positions=paper.positions.filter(x=>x.id!==pos.id)}
 function closePaper(){paper.positions.slice().forEach(p=>closePosition(p,'手动全部平仓'));save();renderPaper()}
 function check(){if(!paper.positions.length)return;let price=+ticker.last;paper.positions.slice().forEach(p=>{let d=p.side==='LONG'?1:-1,r=p.risk;if(autoTrading&&((p.side==='LONG'&&lastSignal==='SHORT')||(p.side==='SHORT'&&lastSignal==='LONG'))){closePosition(p,'策略反转自动平仓');return}if((p.side==='LONG'&&price>=p.entry+r)||(p.side==='SHORT'&&price<=p.entry-r))p.breakeven=true;if(p.breakeven)p.sl=p.entry;if((p.side==='LONG'&&(price<=p.sl||price>=p.tp))||(p.side==='SHORT'&&(price>=p.sl||price<=p.tp)))closePosition(p,'策略ATR止盈/保护止损')});save();renderPaper()}
