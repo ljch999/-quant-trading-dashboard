@@ -22,11 +22,23 @@ function renderNews(items=[]){
   if(status)status.textContent='● 全球实时 · '+new Date().toLocaleTimeString();
 }
 async function loadNews(){
-  const status=$('#newsStatus');if(status)status.textContent='● 更新中…';
+  const status=$('#newsStatus');if(status)status.textContent='● 连接全球实时流…';
   try{const r=await fetch(API+'/api/news/global?limit=20',{cache:'no-store'});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'新闻服务异常');renderNews(j.items||[])}
-  catch(e){if(status)status.textContent='新闻连接重试中';}
+  catch(e){if(status)status.textContent='新闻流重连中';}
 }
-function startNews(){loadNews();if(newsTimer)clearInterval(newsTimer);newsTimer=setInterval(loadNews,15000)}
+function startNews(){
+  loadNews();
+  if(newsTimer)clearInterval(newsTimer);
+  if(window.EventSource){
+    const es=new EventSource(API+'/api/news/global/stream');
+    es.addEventListener('news',e=>{try{const j=JSON.parse(e.data);if(j.ok)renderNews(j.items||[])}catch{}});
+    es.addEventListener('ping',()=>{});
+    es.onerror=()=>{const s=$('#newsStatus');if(s)s.textContent='● 实时流重连中'};
+    window.globalNewsStream=es;
+  }else{
+    newsTimer=setInterval(loadNews,2000);
+  }
+}
 function updatePlan(){
   $('#planBadge').textContent=vip?'VIP版':'免费版';$('#planBadge').className='badge '+(vip?'vip':'');
   $('#planTitle').textContent=vip?'VIP版':'免费版';$('#planDesc').textContent=vip?'全量化功能 · AI AUTO · 回测 · 风控 · 扫描':'实时行情 · K线 · 模拟交易';
