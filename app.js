@@ -1,4 +1,5 @@
 const API='https://api.gateio.ws/api/v4';
+const FUTURES='/futures/usdt';
 const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT']];
 const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
@@ -15,12 +16,12 @@ async function gate(path){
 async function loadMarkets(){
   try{
     const rows=await Promise.all(pairs.map(async ([name,symbol])=>{
-      const d=await gate('/spot/tickers?currency_pair='+symbol);
+      const d=await gate(FUTURES+'/tickers?contract='+symbol);
       const t=d[0]||{};
-      return {name,symbol,last:+t.last||0,change:+t.change_percentage||0,high:+t.high_24h||0,low:+t.low_24h||0};
+      return {name,symbol,last:+t.last||0,change:+t.change_percentage||0,high:+t.high_24h||0,low:+t.low_24h||0,funding:+t.funding_rate||0,mark:+t.mark_price||0};
     }));
     marketData=Object.fromEntries(rows.map(x=>[x.name,x]));
-    $('#markets').innerHTML=rows.map(x=>`<div class="market"><strong>${x.name}</strong><span class="${x.change>=0?'up':'down'}">${x.change>=0?'▲':'▼'} ${Math.abs(x.change).toFixed(2)}%</span><div class="price">$ ${x.last.toLocaleString()}</div><span class="muted">Gate 实时行情 · 24h ${x.low.toLocaleString()} - ${x.high.toLocaleString()}</span></div>`).join('');
+    $('#markets').innerHTML=rows.map(x=>`<div class="market"><strong>${x.name}</strong><span class="${x.change>=0?'up':'down'}">${x.change>=0?'▲':'▼'} ${Math.abs(x.change).toFixed(2)}%</span><div class="price">$ ${x.last.toLocaleString()}</div><span class="muted">Gate USDT 永续 · 资金费率 ${(x.funding*100).toFixed(4)}% · 标记价 ${x.mark.toLocaleString()}</span></div>`).join('');
     status.textContent='Gate 行情已连接 · '+new Date().toLocaleTimeString();
   }catch(e){
     status.textContent='Gate 行情连接失败，请检查网络/CORS';
@@ -81,8 +82,8 @@ async function backtest(){
   const cap=+$('#capital').value||1000,lev=Math.max(1,+$('#leverage').value||1);
   status.textContent='正在从 Gate 加载 '+$('#symbol').value+' '+interval+' 历史 K 线…';
   try{
-    const data=await gate('/spot/candlesticks?currency_pair='+symbol+'&interval='+interval+'&limit=1000');
-    const candles=data.map(x=>({t:+x[0],volume:+x[1],close:+x[2],high:+x[3],low:+x[4],open:+x[5]})).sort((a,b)=>a.t-b.t);
+    const data=await gate(FUTURES+'/candlesticks?contract='+symbol+'&interval='+interval+'&limit=1000');
+    const candles=data.map(x=>({t:+x.t,volume:+x.v||0,close:+x.c,high:+x.h,low:+x.l,open:+x.o})).sort((a,b)=>a.t-b.t);
     if(candles.length<50) throw new Error('K线数量不足');
     const result=runStrategy(candles,$('#strategy').value,lev,.0006);
     const stats=$('#stats');
@@ -94,7 +95,7 @@ async function backtest(){
       ['交易次数',result.trades]
     ].map((s,i)=>`<div class="stat"><small>${s[0]}</small><b class="${i===0?(result.ret>=0?'up':'down'):''}">${s[1]}</b></div>`).join('');
     draw(result.curve);
-    status.textContent='Gate 历史 K 线回测完成 · '+candles.length+' 根 · '+new Date().toLocaleTimeString();
+    status.textContent='Gate USDT 永续历史 K 线回测完成 · '+candles.length+' 根 · '+new Date().toLocaleTimeString();
   }catch(e){
     status.textContent='回测失败：'+e.message;
     $('#stats').innerHTML='<div class="stat"><small>数据状态</small><b class="down">无法读取 Gate K线</b></div>';
