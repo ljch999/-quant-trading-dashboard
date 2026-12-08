@@ -28,7 +28,7 @@ async function news(){try{let d=await get('/api/news'),a=(d.data||d.list||[]).sl
 function switchPage(page){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===page));if(page==='home'){$('homeView').style.display='block';$('pages').classList.remove('show')}else{$('homeView').style.display='none';$('pages').classList.add('show');$('page-'+page)?.classList.add('show');if(page==='watch')renderWatch();if(page==='market')renderMarketPage();if(page==='news')news()}}
 async function doSearch(){
   const q=$('search').value.trim(); if(!q)return;
-  if(/^\\d{6}$/.test(q)){selectStock(q);switchPage('home');return}
+  if(/^\d{6}$/.test(q)){selectStock(q);switchPage('home');return}
   try{
     const d=await get('/api/search?q='+encodeURIComponent(q));
     const list=d?.QuotationCodeTable?.Data||d?.data||d?.result||[];
