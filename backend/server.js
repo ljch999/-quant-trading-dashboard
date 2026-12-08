@@ -74,7 +74,7 @@ app.get('/api/news/global/stream',async(req,res)=>{
     'X-Accel-Buffering':'no'
   });
   res.flushHeaders?.();
-  res.write(': connected\\n\\n');
+  res.write(': connected\n\n');
   res.flush?.();
   let closed=false,last='';
   req.on('close',()=>{closed=true});
@@ -98,15 +98,15 @@ app.get('/api/news/global/stream',async(req,res)=>{
     if(closed)return;
     try{
       const items=await fetchNews();
-      const sig=items.map(x=>x.url+'|'+x.title+'|'+x.time).join('\\n');
+      const sig=items.map(x=>x.url+'|'+x.title+'|'+x.time).join('\n');
       if(sig!==last){
         last=sig;
-        res.write('event: news\\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\\n\\n');
+        res.write('event: news\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\n\n');
         res.flush?.();
       }
     }catch(e){
       if(!closed){
-        res.write('event: ping\\ndata: '+JSON.stringify({ok:false,error:safeError(e)})+'\\n\\n');
+        res.write('event: ping\ndata: '+JSON.stringify({ok:false,error:safeError(e)})+'\n\n');
         res.flush?.();
       }
     }
@@ -114,7 +114,7 @@ app.get('/api/news/global/stream',async(req,res)=>{
 
   await send();
   const timer=setInterval(send,3000);
-  const keep=setInterval(()=>{if(!closed){res.write(': ping\\n\\n');res.flush?.()}},1000);
+  const keep=setInterval(()=>{if(!closed){res.write(': ping\n\n');res.flush?.()}},1000);
   req.on('close',()=>{clearInterval(timer);clearInterval(keep)});
 });
 app.get('/api/news/global',async(req,res)=>{
