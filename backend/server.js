@@ -66,32 +66,56 @@ app.get('/api/gate/candlesticks',async(req,res)=>{
 });
 
 app.get('/api/news/global/stream',async(req,res)=>{
-  res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+  res.status(200);
+  res.set({
+    'Content-Type':'text/event-stream; charset=utf-8',
+    'Cache-Control':'no-cache, no-transform',
+    'Connection':'keep-alive',
+    'X-Accel-Buffering':'no'
+  });
   res.flushHeaders?.();
+  res.write(': connected\\n\\n');
+  res.flush?.();
   let closed=false,last='';
   req.on('close',()=>{closed=true});
+
+  const fetchNews=async()=>{
+    const query=encodeURIComponent('(bitcoin OR ethereum OR crypto OR cryptocurrency OR blockchain OR bitcoin ETF OR crypto regulation)');
+    const url='https://api.gdeltproject.org/api/v2/doc/doc?query='+query+'&mode=artlist&maxrecords=20&format=json&sort=datedesc';
+    const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(5000)});
+    if(!r.ok)throw new Error('GDELT '+r.status);
+    const data=await r.json();
+    return (data.articles||[]).map(a=>{
+      const title=String(a.title||'').trim(),text=title.toLowerCase();
+      let impact='市场';
+      if(/hack|exploit|ban|lawsuit|sec|crackdown|liquidat|selloff|outflow|fraud|collapse|bankrupt/.test(text))impact='利空';
+      else if(/etf|approval|approved|inflow|adoption|launch|partnership|reserve|surge|rally|bull|record high/.test(text))impact='利多';
+      return {title,url:a.url||'',source:a.domain||'全球媒体',time:a.seendate||'',impact};
+    }).filter(x=>x.title&&x.url);
+  };
+
   const send=async()=>{
     if(closed)return;
     try{
-      const query=encodeURIComponent('(bitcoin OR ethereum OR crypto OR cryptocurrency OR blockchain OR bitcoin ETF OR crypto regulation)');
-      const url='https://api.gdeltproject.org/api/v2/doc/doc?query='+query+'&mode=artlist&maxrecords=20&format=json&sort=datedesc';
-      const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(5000)});
-      if(!r.ok)throw new Error('GDELT '+r.status);
-      const data=await r.json();
-      const items=(data.articles||[]).map(a=>{
-        const title=String(a.title||'').trim(),text=title.toLowerCase();
-        let impact='市场';
-        if(/hack|exploit|ban|lawsuit|sec|crackdown|liquidat|selloff|outflow|fraud|collapse|bankrupt/.test(text))impact='利空';
-        else if(/etf|approval|approved|inflow|adoption|launch|partnership|reserve|surge|rally|bull|record high/.test(text))impact='利多';
-        return {title,url:a.url||'',source:a.domain||'全球媒体',time:a.seendate||'',impact};
-      }).filter(x=>x.title&&x.url);
-      const sig=items.map(x=>x.url+'|'+x.title).join('\n');
-      if(sig!==last){last=sig;res.write('event: news\\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\\n\\n');res.flush?.();}
-    }catch(e){if(!closed)res.write('event: ping\\ndata: '+JSON.stringify({ok:false,error:safeError(e),time:new Date().toISOString()})+'\\n\\n')}
+      const items=await fetchNews();
+      const sig=items.map(x=>x.url+'|'+x.title+'|'+x.time).join('\\n');
+      if(sig!==last){
+        last=sig;
+        res.write('event: news\\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\\n\\n');
+        res.flush?.();
+      }
+    }catch(e){
+      if(!closed){
+        res.write('event: ping\\ndata: '+JSON.stringify({ok:false,error:safeError(e)})+'\\n\\n');
+        res.flush?.();
+      }
+    }
   };
+
   await send();
-  const timer=setInterval(send,1000);
-  req.on('close',()=>clearInterval(timer));
+  const timer=setInterval(send,3000);
+  const keep=setInterval(()=>{if(!closed){res.write(': ping\\n\\n');res.flush?.()}},1000);
+  req.on('close',()=>{clearInterval(timer);clearInterval(keep)});
 });
 app.get('/api/news/global',async(req,res)=>{
   try{
