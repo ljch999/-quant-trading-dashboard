@@ -1,7 +1,6 @@
 const API='https://quant-trading-dashboard-ivx5.onrender.com';
 const WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
 const $=s=>document.querySelector(s);
-const TOP=['BTC_USDT','ETH_USDT','ZEC_USDT','SOL_USDT','XRP_USDT','DOGE_USDT','HYPE_USDT','SNDK_USDT','XAU_USDT','XAG_USDT'];
 let pairs=[],mkt={},bars={},selected='BTC_USDT',tickerSocket=null,candleSockets=[],side='long';
 let sim=JSON.parse(localStorage.getItem('quantSimV2')||'null')||{balance:1000,positions:[],orders:[]};
 const api=async p=>{const r=await fetch(API+'/api/gate'+p);if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
@@ -63,9 +62,7 @@ async function load(){
     const available=new Set(contracts.filter(x=>x.name&&x.name.endsWith('_USDT')&&!x.in_delisting).map(x=>x.name));
     let tick=await api('/tickers');
     const turnover=new Map(tick.map(x=>[x.contract,+x.volume_24h_quote||0]));
-    const chosen=TOP.filter(s=>available.has(s));
-    const dynamic=[...available].sort((a,b)=>(turnover.get(b)||0)-(turnover.get(a)||0));
-    const list=[...chosen,...dynamic.filter(s=>!chosen.includes(s))].slice(0,10);
+    const list=[...available].sort((a,b)=>(turnover.get(b)||0)-(turnover.get(a)||0)).slice(0,10);
     pairs=list.map(s=>[s.replace('_','/'),s]);
     if(!pairs.length)throw Error('没有可用 USDT 永续合约');
     if(!pairs.some(p=>p[1]===selected))selected=pairs[0][1];
