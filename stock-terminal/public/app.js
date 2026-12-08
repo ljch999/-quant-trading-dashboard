@@ -1,4 +1,4 @@
-let current='600519',klt='101',watch=JSON.parse(localStorage.getItem('jc_watch')||'[]');
+let current='600519',klt='101',rank='f3',watch=JSON.parse(localStorage.getItem('jc_watch')||'[]'),marketRows=[];
 const demo=[['600460','士兰微',24.49,7.13,92],['688172','燕东微',45.97,6.44,90],['300977','深圳瑞捷',19.02,5.37,88],['300750','宁德时代',378.5,1.42,86],['002594','比亚迪',105.68,.72,84],['600519','贵州茅台',1518.2,.86,83]];
 const $=id=>document.getElementById(id), get=async u=>(await fetch(u)).json();
 function fmt(v){return v==null?'--':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:2})} function num(v){return v==null?'--':Number(v).toFixed(2)}
@@ -8,12 +8,21 @@ async function draw(){let c=$('chart'),ctx=c.getContext('2d'),r=c.getBoundingCli
 function selectStock(c){current=c;loadQuote();draw();if(document.querySelector('.page.show')?.id==='page-watch')renderWatch()}
 function addWatch(){if(!watch.includes(current)){watch.push(current);localStorage.setItem('jc_watch',JSON.stringify(watch));renderWatch()}else alert('已经在自选中')}
 function renderHot(){ $('hot').innerHTML=demo.map(x=>'<tr data-code="'+x[0]+'"><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td><td class="'+(x[3]>=0?'up':'down')+'">'+(x[3]>=0?'+':'')+x[3]+'%</td><td>'+x[4]+'</td></tr>').join('');$('hot').querySelectorAll('tr').forEach(r=>r.onclick=()=>selectStock(r.dataset.code))}
-function renderMarketPage(){$('marketTable').innerHTML=demo.map(x=>'<tr data-code="'+x[0]+'"><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td><td class="'+(x[3]>=0?'up':'down')+'">'+(x[3]>=0?'+':'')+x[3]+'%</td><td>'+x[4]+'</td></tr>').join('');$('marketTable').querySelectorAll('tr').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')})}
+async function renderMarketPage(){
+ try{
+  let d=await get('/api/rank?sort='+rank); marketRows=d.data||[];
+  let up=0,down=0; marketRows.forEach(x=>{let p=Number(x.f3);if(p>0)up++;else if(p<0)down++});
+  $('upCount').textContent=up+'+';$('downCount').textContent=down+'-';
+  $('marketTable').innerHTML=marketRows.slice(0,60).map(x=>'<tr data-code="'+x.f12+'"><td>'+x.f12+'</td><td>'+x.f14+'</td><td>'+fmt(x.f2)+'</td><td class="'+(Number(x.f3)>=0?'up':'down')+'">'+(Number(x.f3)>=0?'+':'')+num(x.f3)+'%</td><td>'+Math.max(50,Math.min(99,Math.round(70+Number(x.f3||0)*2)))+'</td></tr>').join('');
+  $('marketTable').querySelectorAll('tr').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')});
+ }catch(e){ $('marketTable').innerHTML=demo.map(x=>'<tr data-code="'+x[0]+'"><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td><td class="up">+'+x[3]+'%</td><td>'+x[4]+'</td></tr>').join('') }
+}
 function renderWatch(){let e=$('watchList');e.innerHTML=watch.length?watch.map(c=>'<div class="watch-row" data-code="'+c+'"><b>'+c+'</b><span>实时行情</span><button>查看</button></div>').join(''):'<div class="empty">暂无自选股，打开个股后点击“☆ 自选”。</div>';e.querySelectorAll('.watch-row').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')})}
 async function news(){try{let d=await get('/api/news'),a=(d.data||d.list||[]).slice(0,12),html=a.map(x=>'<div><small>'+((x.showTime||x.date||'今日')+'').slice(0,16)+'</small>'+((x.title||x.summary||'市场重要资讯').replace(/<[^>]+>/g,''))+'</div>').join('');$('news').innerHTML=html||'暂无资讯';$('newsFull').innerHTML=html||'暂无资讯'}catch(e){$('news').innerHTML='资讯连接中…';$('newsFull').innerHTML='资讯连接中…'}}
 function switchPage(page){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===page));if(page==='home'){$('homeView').style.display='block';$('pages').classList.remove('show')}else{$('homeView').style.display='none';$('pages').classList.add('show');$('page-'+page)?.classList.add('show');if(page==='watch')renderWatch();if(page==='market')renderMarketPage();if(page==='news')news()}}
 function doSearch(){let q=$('search').value.trim();if(/^\d{6}$/.test(q)){selectStock(q);switchPage('home');}else{let m=demo.find(x=>x[1].includes(q));if(m){selectStock(m[0]);switchPage('home')}}}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
+document.querySelectorAll('[data-rank]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-rank]').forEach(x=>x.classList.remove('active'));b.classList.add('active');rank=b.dataset.rank;renderMarketPage()}));
 $('searchBtn').onclick=doSearch;$('search').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});$('watchBtn').onclick=addWatch;
 document.querySelectorAll('.period button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.period button').forEach(x=>x.classList.remove('on'));b.classList.add('on');klt=b.dataset.k;draw()});
-renderHot();renderMarketPage();renderWatch();loadMarkets();loadQuote();draw();news();setInterval(loadMarkets,3000);setInterval(loadQuote,5000);window.addEventListener('resize',draw);
+renderHot();renderMarketPage();renderWatch();loadMarkets();setInterval(()=>{if(document.getElementById('page-market')?.classList.contains('show'))renderMarketPage()},10000);loadQuote();draw();news();setInterval(loadMarkets,3000);setInterval(loadQuote,5000);window.addEventListener('resize',draw);
