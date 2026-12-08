@@ -8,46 +8,43 @@ const RS=(a,n=14)=>{if(a.length<n+1)return 50;let g=0,l=0;for(let i=a.length-n;i
 const AT=(c,n=14)=>{if(c.length<n+1)return 0;let z=0;for(let i=c.length-n;i<c.length;i++)z+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c));return z/n};
 const add=(text,pnl=0)=>{s.orders.push({time:new Date().toLocaleTimeString("zh-CN"),text,pnl});s.orders=s.orders.slice(-50)};
 function decide(frames,p){
- const names=Object.keys(frames), info={}; let all=[];
- for(const tf of names){
-  const x=frames[tf], C=x.map(z=>z.c), close=C.at(-1), prev=C.at(-2);
-  if(!close||!prev||C.length<30) continue;
+ const info={}, candidates=[], weights={"5m":1,"15m":1.15,"30m":1.25,"1h":1.4,"4h":1.7,"1d":2};
+ const groups={short:["5m","15m","30m"],mid:["30m","1h","4h"],long:["4h","1d"]};
+ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ for(const tf of Object.keys(frames)){
+  const x=frames[tf],C=x.map(z=>z.c),close=C.at(-1),prev=C.at(-2);
+  if(!close||!prev||C.length<30)continue;
   const e20=E(C,20),e50=E(C,50),rsi=RS(C),atr=AT(x),avgV=x.slice(-20).reduce((v,z)=>v+(+z.v||0),0)/20,volNow=+x.at(-1).v||0;
   const high=Math.max(...x.slice(-20,-1).map(z=>z.h)),low=Math.min(...x.slice(-20,-1).map(z=>z.l));
-  info[tf]={bull:e20>e50,bear:e20<e50,rsi,atr,vol:atr/p,volume:volNow>=avgV*1.02,breakUp:p>high,breakDn:p<low,above:p>e20,below:p<e20};
-  const f=info[tf];
-  const candidates=[
-   ["LONG","趋势突破",f.bull&&f.breakUp&&f.volume,96],
-   ["SHORT","趋势突破",f.bear&&f.breakDn&&f.volume,96],
-   ["LONG","趋势跟随",f.bull&&f.above&&f.rsi>50&&f.rsi<72,82],
-   ["SHORT","趋势跟随",f.bear&&f.below&&f.rsi<50&&f.rsi>28,82],
-   ["LONG","动量",f.rsi>55&&f.rsi<70&&close>prev&&f.volume,78],
-   ["SHORT","动量",f.rsi<45&&f.rsi>30&&close<prev&&f.volume,78],
-   ["LONG","均值回归",f.rsi<30&&close>prev&&p<f.e20*1.003,70],
-   ["SHORT","均值回归",f.rsi>70&&close<prev&&p>f.e20*.997,70]
-  ];
-  for(const q of candidates)if(q[2])all.push({side:q[0],strategy:q[1],score:q[3],tf,atr});
+  const trend=clamp(Math.abs(e20-e50)/Math.max(atr,1)*12,0,30), mom=clamp(Math.abs(rsi-50)*1.15,0,25);
+  const vol=volNow>=avgV*1.05?10:volNow>=avgV*.85?5:0, up=p>high?18:0, dn=p<low?18:0;
+  info[tf]={e20,e50,rsi,atr,bull:e20>e50,bear:e20<e50,above:p>e20,below:p<e20,volume:volNow>=avgV*1.02,breakUp:p>high,breakDn:p<low,trend,mom,vol};
+  const z=info[tf];
+  const trendLong=z.bull&&z.above?55+trend+mom+vol:0,trendShort=z.bear&&z.below?55+trend+mom+vol:0;
+  const breakoutLong=z.bull&&z.breakUp&&z.volume?72+trend+mom+vol:0,breakoutShort=z.bear&&z.breakDn&&z.volume?72+trend+mom+vol:0;
+  const momentumLong=z.rsi>55&&z.rsi<72&&close>prev?48+mom+vol:0,momentumShort=z.rsi<45&&z.rsi>28&&close<prev?48+mom+vol:0;
+  const meanLong=z.rsi<32&&close>prev?45+(32-z.rsi)*1.2:0,meanShort=z.rsi>68&&close<prev?45+(z.rsi-68)*1.2:0;
+  for(const q of [["LONG","趋势跟随",trendLong],["SHORT","趋势跟随",trendShort],["LONG","突破",breakoutLong],["SHORT","突破",breakoutShort],["LONG","动量",momentumLong],["SHORT","动量",momentumShort],["LONG","均值回归",meanLong],["SHORT","均值回归",meanShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr});
  }
- const weights={"5m":1,"15m":1.15,"30m":1.25,"1h":1.4,"4h":1.7,"1d":2};
- const vote={LONG:0,SHORT:0};
- for(const tf of names){const f=info[tf];if(f){if(f.bull)vote.LONG+=weights[tf]||1;if(f.bear)vote.SHORT+=weights[tf]||1}}
- const higher={LONG:0,SHORT:0},mid={LONG:0,SHORT:0};
- for(const tf of ["1d","4h"]){const f=info[tf];if(f){if(f.bull)higher.LONG+=weights[tf];if(f.bear)higher.SHORT+=weights[tf]}}
- for(const tf of ["1h","30m","15m"]){const f=info[tf];if(f){if(f.bull)mid.LONG+=weights[tf];if(f.bear)mid.SHORT+=weights[tf]}}
- all.sort((a,b)=>(b.score*(weights[b.tf]||1))-(a.score*(weights[a.tf]||1)));
- const q=all[0], overall=vote.LONG>vote.SHORT?"LONG":vote.SHORT>vote.LONG?"SHORT":"WAIT";
- const high= higher.LONG>higher.SHORT?"LONG":higher.SHORT>higher.LONG?"SHORT":"WAIT";
- const middle=mid.LONG>mid.SHORT?"LONG":mid.SHORT>mid.LONG?"SHORT":"WAIT";
- if(!q)return{side:"WAIT",score:0,at:info["5m"]?.atr||info["15m"]?.atr||0,text:"全周期扫描：暂未形成有效策略信号"};
- // 高周期只负责大方向过滤，中周期确认，短周期负责找进场；不再要求6个周期全部同向。
- const alignedHigh=high==="WAIT"||q.side===high;
- const alignedMid=middle==="WAIT"||q.side===middle;
- const shortTf=q.tf==="5m"||q.tf==="15m"||q.tf==="30m";
- const enough=(alignedHigh&&alignedMid)||(!shortTf&&q.score>=82);
- if(!enough)return{side:"WAIT",score:0,at:q.atr,text:"全周期扫描：大方向与进场信号暂未形成有效组合，等待确认"};
- const boost=alignedHigh?6:0;
- const finalScore=Math.min(99,q.score+boost);
- return{side:q.side,score:finalScore,at:q.atr,text:"全周期自动择优："+q.tf+" · "+q.strategy+" · "+q.side+" · 高周期方向/中周期确认/短周期进场综合"};
+ const scoreMode=(mode,side)=>{
+  let total=0,w=0,agree=0;
+  for(const tf of groups[mode]){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const s=z.bull=== (side==="LONG") ? z.trend+z.mom+z.vol+20 : z.bear=== (side==="SHORT") ? z.trend+z.mom+z.vol+20 : 0;total+=s*ww;if((side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear))agree+=ww}
+  return w?clamp(total/w*1.15+agree/w*18,0,99):0;
+ };
+ const modes=[];
+ for(const mode of ["short","mid","long"])for(const side of ["LONG","SHORT"]){
+  const market=scoreMode(mode,side), best=candidates.filter(q=>q.side===side&&(mode==="short"?groups.short.includes(q.tf):mode==="mid"?groups.mid.includes(q.tf):groups.long.includes(q.tf))).sort((a,b)=>b.base-a.base)[0];
+  const styleBonus=best?best.base*.35:0;
+  modes.push({mode,side,score:clamp(market*.65+styleBonus,0,99),best});
+ }
+ modes.sort((a,b)=>b.score-a.score);
+ const best=modes[0];
+ if(!best||best.score<58||!best.best)return{side:"WAIT",score:0,at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线暂未形成足够优势，等待"};
+ const runner=modes[1],gap=best.score-runner.score;
+ if(gap<4&&best.score<72)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会"};
+ const q=best.best;
+ const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
+ return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分"};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
