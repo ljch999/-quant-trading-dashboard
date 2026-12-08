@@ -110,7 +110,7 @@ const active=s.positions.at(-1);
 if(q.side==="WAIT"&&s.pendingSide!=="WAIT"&&s.pendingCount>0){q.waitReason=(q.waitReason||"信号暂未完全确认")+" · "+(s.pendingSide==="SHORT"?"做空":"做多")+"确认中 "+s.pendingCount+"/2"}
 const positionCount=s.positions.length;
 const modeName="短线";
-const strategyName=q.text.match(/趋势跟随|突破|回踩再启动|动量|均值回归/)?.[0]||"自适应多策略";
+const strategyName=(q.text||"").match(/趋势跟随|突破|回踩再启动|动量|均值回归/)?.[0]||q.evidence?.strategy||"自适应多策略";
 if(active){
  const same=q.side===active.side;
  const activeMode="短线";
