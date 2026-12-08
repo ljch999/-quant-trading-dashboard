@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quant Trading Dashboard</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div><b>⚡ Quant Dashboard</b><span class="tag">PAPER TRADING</span></div><button id="reset">重置模拟账户</button></header>
+<main>
+<section class="hero"><div><p class="muted">量化交易控制台</p><h1>策略、回测、模拟交易，一站式查看</h1><p class="muted">当前版本仅使用模拟数据，不连接真实资金。</p></div><div class="status">● 系统运行中</div></section>
+<section class="grid markets" id="markets"></section>
+<section class="panel"><div class="panel-head"><h2>策略回测</h2><button id="run">运行回测</button></div>
+<div class="controls"><label>交易对<select id="symbol"><option>BTC/USDT</option><option>ETH/USDT</option><option>SOL/USDT</option></select></label><label>初始资金<input id="capital" type="number" value="1000"></label><label>杠杆<input id="leverage" type="number" value="3" min="1" max="20"></label><label>策略<select id="strategy"><option>EMA 趋势</option><option>RSI 反转</option><option>突破策略</option></select></label></div>
+<div class="stats" id="stats"></div><div class="chart"><canvas id="chart"></canvas></div></section>
+<section class="two">
+<div class="panel"><div class="panel-head"><h2>模拟下单</h2><span class="muted">余额 $<b id="balance">1000.00</b></span></div>
+<div class="controls"><label>方向<select id="side"><option>做多</option><option>做空</option></select></label><label>数量<input id="qty" type="number" value="100"></label><label>止损 %<input id="sl" type="number" value="2"></label><label>止盈 %<input id="tp" type="number" value="4"></label></div><button class="wide" id="order">提交模拟订单</button><div id="orders" class="orders"></div></div>
+<div class="panel"><div class="panel-head"><h2>风险控制</h2></div><div class="risk"><div><span>单笔最大仓位</span><b>10%</b></div><div><span>最大日亏损</span><b>3%</b></div><div><span>强制止损</span><b>已开启</b></div><div><span>真实交易</span><b class="danger">关闭</b></div></div></div>
+</section>
+</main><footer>Quant Trading Dashboard · Backtest & Paper Trading · 不构成投资建议</footer>
+<script src="app.js"></script>
+</body></html>
