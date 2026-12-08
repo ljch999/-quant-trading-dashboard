@@ -30,3 +30,66 @@ function renderSim(){let up=sim.positions.reduce((a,x)=>a+pnlPos(x),0),eq=sim.ba
 function msg(x){$('#tradeMsg').textContent=x}
 $('#longBtn').onclick=()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')};$('#shortBtn').onclick=()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')};document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#q-'+b.dataset.tab).classList.add('active')});
 $('#openTrade').onclick=openTrade;$('#runBacktest').onclick=runBacktest;$('#scanNow')?.addEventListener('click',scanTop);$('#indPeriod')?.addEventListener('change',updateIndicators);$('#tf').onchange=load;$('#refresh').onclick=load;setInterval(checkStops,1000);load();
+// ===== AI AUTO PAPER AGENT =====
+let aiTimer=null,aiOn=localStorage.getItem('aiAuto')==='1',aiLastTrade=0,aiDayStart=sim.balance,aiDayKey=new Date().toLocaleDateString();
+function aiConfig(){return{risk:+$('#aiRisk')?.value||1,daily:+$('#aiDaily')?.value||3,max:+$('#aiMaxPos')?.value||2,mode:$('#aiMode')?.value||'auto'}}
+function aiResetDay(){let k=new Date().toLocaleDateString();if(k!==aiDayKey){aiDayKey=k;aiDayStart=sim.balance}}
+function aiDailyLoss(){return Math.max(0,(aiDayStart-sim.balance)/Math.max(1,aiDayStart)*100)}
+function aiPick(){
+  let cfg=aiConfig(), ranked=pairs.map(p=>{let a=bars[p[1]]||[],q=quantScore(a),c=a.at(-1)?.c||0,rr=a.length?rsi(a.map(x=>x.c),14):50,m=macd(a),bb=boll(a,20),trend=a.length?(ema(a.map(x=>x.c).slice(-40),9)-ema(a.map(x=>x.c).slice(-40),21)):0;
+    let score=q.score;
+    if(cfg.mode==='trend')score=trend>0?Math.abs(q.score):-Math.abs(q.score);
+    if(cfg.mode==='momentum')score=m.h>=0?Math.abs(q.score):-Math.abs(q.score);
+    if(cfg.mode==='breakout')score=c>bb.up?Math.abs(q.score):(c<bb.lo?-Math.abs(q.score):0);
+    if(cfg.mode==='mean')score=rr<35?Math.abs(q.score):rr>65?-Math.abs(q.score):0;
+    return{symbol:p[1],name:p[0],score,raw:q,price:c,atr:atr(a,14)}
+  }).filter(x=>x.price&&Math.abs(x.score)>=45).sort((a,b)=>Math.abs(b.score)-Math.abs(a.score));
+  return ranked[0]||null;
+}
+function aiDecision(){
+  aiResetDay();
+  let p=aiPick(),cfg=aiConfig();
+  if(aiDailyLoss()>=cfg.daily){return{action:'STOP',reason:'达到 AI 日亏损保护 '+aiDailyLoss().toFixed(2)+'%'}}
+  if(sim.positions.length>=cfg.max)return{action:'HOLD',reason:'达到最大持仓 '+cfg.max};
+  if(!p)return{action:'WAIT',reason:'TOP 10 暂无足够强的信号'};
+  let dir=p.score>0?'LONG':'SHORT';
+  return{action:dir,p,reason:'综合评分 '+p.score+' · '+(p.raw.side==='LONG'?'趋势偏多':p.raw.side==='SHORT'?'趋势偏空':'信号混合')};
+}
+function aiOpen(d){
+  if(!d.p||sim.positions.some(x=>x.symbol===d.p.symbol))return false;
+  let cfg=aiConfig(),p=d.p.price,lev=5;
+  let riskCash=Math.max(1,sim.balance*cfg.risk/100),stopPct=Math.max(.35,Math.min(2.5,(d.p.atr/p)*100*1.5));
+  let notional=Math.max(10,Math.min(sim.balance*0.25,riskCash/(stopPct/100)));
+  let margin=notional/lev;if(margin>available())return false;
+  let takePct=Math.max(0.7,stopPct*1.8);
+  let s=d.action==='LONG'?'long':'short';
+  sim.positions.push({id:Date.now(),symbol:d.p.symbol,side:s,entry:p,notional,leverage:lev,tp:takePct,sl:stopPct,margin,ai:true});
+  sim.orders.unshift({time:new Date().toLocaleString(),type:'AI OPEN '+s.toUpperCase(),symbol:d.p.symbol,price:p,notional});
+  aiLastTrade=Date.now();save();renderSim();return true;
+}
+function aiRender(d){
+  if(!$('#aiDecision'))return;
+  $('#aiDecision').textContent=d.action==='LONG'?'自动做多':d.action==='SHORT'?'自动做空':d.action==='STOP'?'已停止':'等待';
+  $('#aiDecision').className=d.action==='LONG'?'up':d.action==='SHORT'?'down':d.action==='STOP'?'down':'';
+  $('#aiReason').textContent=d.reason||'';
+  $('#aiSymbol').textContent=d.p?.name||'--';
+  $('#aiScore').textContent=d.p?'评分 '+d.p.score:'评分 --';
+  $('#aiExec').textContent=aiOn?'AI RUNNING · SIM ONLY':'SIM ONLY · OFF';
+  let cd=Math.max(0,(+$('#cooldown')?.value||60)*1000-(Date.now()-aiLastTrade));
+  $('#aiCooldown').textContent=cd>0?'冷却 '+Math.ceil(cd/1000)+'s':'可执行';
+  let b=$('#aiToggle');if(b){b.textContent=aiOn?'ON':'OFF';b.className=aiOn?'ai-on':'ai-off'}
+}
+function aiTick(){
+  if(!aiOn)return;
+  let d=aiDecision();aiRender(d);
+  if((d.action==='LONG'||d.action==='SHORT')&&(Date.now()-aiLastTrade)>=(+$('#cooldown')?.value||60)*1000)aiOpen(d);
+}
+function setAi(on){
+  aiOn=on;localStorage.setItem('aiAuto',on?'1':'0');
+  if(aiTimer)clearInterval(aiTimer);aiTimer=on?setInterval(aiTick,3000):null;
+  aiRender({action:'WAIT',reason:on?'AI 已启动：每 3 秒扫描 Gate TOP 10':'AI 已关闭'});
+  if(on)aiTick();
+}
+$('#aiToggle')?.addEventListener('click',()=>setAi(!aiOn));
+$('#aiRisk')?.addEventListener('change',aiTick);$('#aiDaily')?.addEventListener('change',aiTick);$('#aiMaxPos')?.addEventListener('change',aiTick);$('#aiMode')?.addEventListener('change',aiTick);
+setTimeout(()=>{if($('#aiToggle')){aiRender({action:'WAIT',reason:aiOn?'AI 自动模式已恢复':'打开 AI AUTO 后开始扫描 TOP 10'});if(aiOn){aiTimer=setInterval(aiTick,3000);aiTick()}}},1500);
