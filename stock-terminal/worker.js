@@ -215,8 +215,11 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const marketChangeExit=adaptiveSwitch&&!hit&&!reversal;
   if(hit||age>holdLimit||trendWeak||reversal||marketChangeExit||fastDecay||momentumFade)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓状态切换":reversal?"AI强趋势反转平仓":fastDecay?"AI信号快速衰减退出":momentumFade?"AI动量衰减退出":marketChangeExit?"AI行情变化切换":"AI趋势信号减弱")
  }
- if(q.side!=="WAIT"&&q.score>=68){if(s.pendingSide===q.side)s.pendingCount=(s.pendingCount||0)+1;else{s.pendingSide=q.side;s.pendingCount=1}}else{s.pendingSide="WAIT";s.pendingCount=0}
- if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0&&(s.pendingCount>=2||q.score>=88)){
+ const lastExitOrder=s.orders.at(-1)?.text||"";
+ const exitWait=lastExitOrder.includes("止损")?30000:lastExitOrder.includes("动量衰减")||lastExitOrder.includes("信号快速衰减")?18000:12000;
+ const exitCooldown=Date.now()-(s.lastExit||0)<(s.lastExitSide?exitWait:0);
+ if(q.side!=="WAIT"&&q.score>=68&&!exitCooldown){if(s.pendingSide===q.side)s.pendingCount=(s.pendingCount||0)+1;else{s.pendingSide=q.side;s.pendingCount=1}}else{s.pendingSide="WAIT";s.pendingCount=0}
+ if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>15000&&s.allocated>0&&(s.pendingCount>=2||q.score>=88)){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const oppositePositions=s.positions.filter(p=>p.side!==q.side);
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
@@ -230,11 +233,16 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
    const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005);
    const totalRiskUsed=s.positions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0),cap=Math.max(50,s.equity)*riskPct;
-   const riskBudget=Math.max(0,s.equity*.08-totalRiskUsed*.15);const potentialReward=q.at*(1.4+q.score/50),rr=potentialReward/Math.max(risk,1),qty=Math.max(.00001,Math.min(riskBudget/Math.max(risk,1),(s.equity*.35*lev)/price)),margin=qty*price/lev,entryFee=qty*price*FEE;
+   const lossPenalty=clamp(1-(s.lossStreak||0)*.12,.55,1);
+   const openRiskCap=clamp(.08*lossPenalty*(q.score>=90?1.15:q.score>=80?1:.85),.035,.09);
+   const riskBudget=Math.max(0,s.equity*openRiskCap-totalRiskUsed*.25);
+   const totalMarginUsed=s.positions.reduce((z,p)=>z+(p.margin||0),0);
+   const aggregateMarginCap=Math.max(0,s.equity*.45*(q.score>=88?1.05:1)*lossPenalty-totalMarginUsed);
+   const potentialReward=q.at*(1.4+q.score/50),rr=potentialReward/Math.max(risk,1),qty=Math.max(.00001,Math.min(riskBudget/Math.max(risk,1),(s.equity*.35*lev)/price)),margin=qty*price/lev,entryFee=qty*price*FEE;
    if(rr>=1.2&&margin>0&&margin<=s.allocated*.5&&entryFee<=s.balance*.05){const fill= q.side==="LONG"?price*(1+SLIP):price*(1-SLIP); s.allocated-=margin;s.balance-=entryFee;const tpMult=q.score>=88?2.8:q.score>=76?2.4:1.9;let sl=q.side==="LONG"?fill-risk:fill+risk,tp=q.side==="LONG"?fill+q.at*tpMult:fill-q.at*tpMult;s.positions.push({id:Date.now()+Math.random(),side:q.side,entry:fill,qty,lev,margin,sl,tp,initialSl:sl,atr:q.at,score:q.score,openedAt:Date.now(),holdLimit:(q.score>=88?8:q.score>=76?4:2)*3600000,unrealized:0,build:existing+1,strategy:q.evidence?.strategy||"自适应多策略",regime:q.regime||"adaptive",timeframe:q.evidence?.tf||"multi"});add((existing?"AI顺势加仓":"AI自动建仓")+" "+(q.side==="LONG"?"多":"空")+" · 第"+(existing+1)+"层 · "+lev+"x · "+q.score+"分 · RR "+rr.toFixed(1)+" · 模拟成本 "+entryFee.toFixed(2));s.lastEntry=Date.now();s.decision=q.side;s.decisionText=(existing?"AI决策：顺势加仓":"AI决策：自动"+(q.side==="LONG"?"做多":"做空"))+" · "+modeName+" · "+strategyName+" · "+q.score+"分 · RR "+rr.toFixed(1)}
   }
  }
- s.equity=s.balance+s.allocated+s.positions.reduce((x,p)=>x+(p.margin||0)+(p.unrealized||0),0);s.peak=Math.max(s.peak,s.equity);s.maxdd=Math.max(s.maxdd,(s.peak-s.equity)/Math.max(1,s.peak)*100);await save()
+ s.totalRisk=s.positions.reduce((x,p)=>x+Math.abs((p.entry-p.sl)*p.qty),0);s.totalMargin=s.positions.reduce((x,p)=>x+(p.margin||0),0);s.equity=s.balance+s.allocated+s.positions.reduce((x,p)=>x+(p.margin||0)+(p.unrealized||0),0);s.peak=Math.max(s.peak,s.equity);s.maxdd=Math.max(s.maxdd,(s.peak-s.equity)/Math.max(1,s.peak)*100);await save()
 }
 async function main(){await r.connect();let x=JSON.parse(await r.get("jc:state")||"null");if(x)s={...s,...x};console.log("Jiacheng AI Master adaptive strategy worker started");for(;;){try{await tick()}catch(e){console.error(e.message)}await new Promise(z=>setTimeout(z,1200))}}
 main().catch(e=>{console.error(e);process.exit(1)})
