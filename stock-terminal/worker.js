@@ -50,7 +50,8 @@ function decide(frames,p){
   const micro=info["5m"];
   // 实时评分：即使5分钟K线尚未收盘，也用当前最新价相对5m EMA20的即时偏移参与评分。
   const microAtr=Math.max(micro?.atr||0,Math.max(p,1)*0.0005);
-  const tickBias=micro?clamp(((p-(micro.e20||p))/microAtr)*4,-8,8):0;
+  const liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*0.00025)):0;
+  const tickBias=micro?clamp(liveDelta*7,-12,12):0;
   const tickDirection=side==="LONG"?tickBias:-tickBias;
   const confidence=clamp((agreement-.5)*28,0,14);
   return clamp(raw+confidence+tickDirection,0,99);
