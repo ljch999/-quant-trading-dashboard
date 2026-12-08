@@ -3,7 +3,7 @@ const BACKEND='https://quant-trading-dashboard-ivx5.onrender.com';
 const FUTURES='/futures/usdt';
 const WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
 let marketWs=null;
-const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],['BNB/USDT','BNB_USDT'],['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['ADA/USDT','ADA_USDT'],['AVAX/USDT','AVAX_USDT'],['LINK/USDT','LINK_USDT'],['DOT/USDT','DOT_USDT'],['TRX/USDT','TRX_USDT'],['LTC/USDT','LTC_USDT'],['SUI/USDT','SUI_USDT'],['APT/USDT','APT_USDT'],['PEPE/USDT','PEPE_USDT']];
+let pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],['BNB/USDT','BNB_USDT'],['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['ADA/USDT','ADA_USDT'],['AVAX/USDT','AVAX_USDT'],['LINK/USDT','LINK_USDT'],['DOT/USDT','DOT_USDT'],['TRX/USDT','TRX_USDT'],['LTC/USDT','LTC_USDT'],['SUI/USDT','SUI_USDT'],['APT/USDT','APT_USDT'],['PEPE/USDT','PEPE_USDT']];
 const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
 let marketData={};
@@ -14,6 +14,14 @@ let leverageSnapshot=3;
 let balance=Number(localStorage.getItem('qt_balance'))||1000;
 let paperPositions=JSON.parse(localStorage.getItem('qt_positions')||'[]');
 
+async function discoverPairs(){
+  try{
+    const contracts=await gate(FUTURES+'/contracts');
+    const live=contracts.filter(x=>x.in_delisting===false && x.name && x.name.endsWith('_USDT'));
+    const ranked=live.sort((a,b)=>(Number(b.volume_24h_quote)||0)-(Number(a.volume_24h_quote)||0)).slice(0,60);
+    if(ranked.length>=15) pairs=ranked.map(x=>[x.name.replace('_','/'),x.name]);
+  }catch{}
+}
 function connectMarketWs(){
   try{
     marketWs=new WebSocket(WS);
@@ -246,6 +254,7 @@ function checkPaperRisk(){
   if(changed){savePaper();renderAccount();}
 }
 $('#run').onclick=backtest;
+$('#symbol').onchange=()=>{if($('#symbol').value) backtest();};
 $('#order').onclick=()=>{
   const qty=Number($('#qty').value)||0;if(qty<=0)return;
   const symbol=$('#symbol').value,m=marketData[symbol],entry=m?.mark||m?.last||0;
@@ -262,7 +271,7 @@ $('#reset').onclick=()=>{
   balance=1000;paperPositions=[];savePaper();$('#orders').innerHTML='';renderAccount();
 };
 window.addEventListener('resize',()=>{if($('#stats').children.length)backtest();});
-loadMarkets();connectMarketWs();loadBackendStatus();backtest();
+discoverPairs().then(()=>{loadMarkets();connectMarketWs();});loadBackendStatus();backtest();
 setInterval(loadBackendStatus,30000);
 setInterval(()=>{if(LIVE_STATUS)loadPrivateAccount();},15000);
 setInterval(()=>{renderAccount();checkPaperRisk();},2000);
