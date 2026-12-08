@@ -26,11 +26,11 @@ function strategy(){
   let trendS2=trendS&&momS&&price<e55&&volatility;
   let candidates=[
     {name:'趋势回踩',side:'LONG',ok:pullL,score:trendL&&momL?72:0,quality:pullL?18:0},
-    {name:'趋势回踩',side:'SHORT',ok:pullS,score:trendS&&momS?-72:0,quality:pullS?18:0},
+    {name:'趋势回踩',side:'SHORT',ok:pullS,score:trendS&&momS?-72:0,quality:pullS?-18:0},
     {name:'趋势突破',side:'LONG',ok:breakoutL,score:trendL&&momL?76:0,quality:breakoutL?16:0},
-    {name:'趋势突破',side:'SHORT',ok:breakoutS,score:trendS&&momS?-76:0,quality:breakoutS?16:0},
+    {name:'趋势突破',side:'SHORT',ok:breakoutS,score:trendS&&momS?-76:0,quality:breakoutS?-16:0},
     {name:'趋势跟随',side:'LONG',ok:trendL2,score:trendL&&momL?62:0,quality:trendL2?10:0},
-    {name:'趋势跟随',side:'SHORT',ok:trendS2,score:trendS&&momS?-62:0,quality:trendS2?10:0}
+    {name:'趋势跟随',side:'SHORT',ok:trendS2,score:trendS&&momS?-62:0,quality:trendS2?-10:0}
   ];
   let best=candidates.filter(x=>x.ok).sort((x,y)=>Math.abs(y.score+y.quality)-Math.abs(x.score+x.quality))[0];
   let score=best?best.score+best.quality:0;
