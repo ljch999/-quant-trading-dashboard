@@ -1,5 +1,5 @@
 const API=location.origin,WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const $=s=>{const e=document.querySelector(s);if(e)e.forEach=fn=>document.querySelectorAll(s).forEach(fn);return e}, $=s=>[...document.querySelectorAll(s)];
 let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSockets=[],currentTf='1h',aiOn=false,aiTimer=null;
 let sim=JSON.parse(localStorage.getItem('jcPaperV3')||'null')||{balance:1000,positions:[],orders:[]};
 let vip=localStorage.getItem('jiachengPlan')==='vip';
