@@ -29,7 +29,7 @@ function drawChart(cv,a){
 }
 function card(p,i){
   const s=p[1],m=mkt[s]||{},active=s===selected;
-  return '<article class="coin '+(active?'selected':'')+'" data-symbol="'+s+'">'+
+  return '<article class="coin '+(active?'selected':'')+'" data-symbol="'+s+'" onclick="window.selectMarket(\''+s+'\')">'+
     '<div class="coinhead"><div><b>'+p[0]+'</b><small>USDT · PERP · 24H成交额</small></div>'+
     '<div class="right"><b>$'+fmt(m.last,6)+'</b><em class="'+((m.change||0)>=0?'up':'down')+'">'+pct(m.change||0)+'</em></div></div>'+
     '<div class="market-mini"><span>VOL <b>'+fmt((m.vol||0)/1000000,2)+'M</b></span><span>HIGH <b>$'+fmt(m.high,6)+'</b></span><span>LOW <b>$'+fmt(m.low,6)+'</b></span></div>'+
@@ -40,7 +40,7 @@ function card(p,i){
 function render(){
   const box=$('#markets');if(!box)return;
   box.innerHTML=pairs.map(card).join('');
-  box.querySelectorAll('.coin').forEach(e=>e.addEventListener('click',()=>selectMarket(e.dataset.symbol)));
+  box.querySelectorAll('.coin').forEach(e=>e.style.pointerEvents='auto');
   pairs.forEach((p,i)=>{if(p[1]===selected)drawChart($('#cv'+i),bars[p[1]]||[])});
   const a=pairs.map(p=>mkt[p[1]]).filter(Boolean),up=a.filter(x=>x.change>=0).length;
   const avg=a.reduce((n,x)=>n+x.change,0)/(a.length||1);
@@ -49,6 +49,7 @@ function render(){
   $('#time').textContent='Updated '+new Date().toLocaleTimeString();
   fillSymbols();renderSim();updateSignal();
 }
+window.selectMarket=selectMarket;
 function selectMarket(s){if(!pairs.some(p=>p[1]===s))return;selected=s;const ms=$('#marketSelect');if(ms)ms.value=s;const lab=pairs.find(p=>p[1]===s);if(lab)$('#selectedMarketLabel').textContent=lab[0];render()}
 function fillSymbols(){
   const html=pairs.map(p=>'<option value="'+p[1]+'">'+p[0]+'</option>').join('');
