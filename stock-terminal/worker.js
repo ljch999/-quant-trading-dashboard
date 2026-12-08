@@ -67,7 +67,7 @@ function decide(frames,p){
  const best=modes[0];
  const longScore=Math.max(0,...modes.filter(x=>x.side==="LONG").map(x=>x.score));
  const shortScore=Math.max(0,...modes.filter(x=>x.side==="SHORT").map(x=>x.score));
- const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Number(x.score.toFixed(1))})),{type:"compare",name:"实时多空评分",score:null,detail:"LONG "+longScore.toFixed(1)+"分 · SHORT "+shortScore.toFixed(1)+"分 · 差值 "+Math.abs(longScore-shortScore).toFixed(1)},...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
+ const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Number(x.score.toFixed(1))})),...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
  if(!best||best.score<52||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
  const runner=modes[1],gap=best.score-runner.score;
  if(gap<2.5&&best.score<66)return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
@@ -118,8 +118,7 @@ if(active){
 }
 const now=new Date().toLocaleTimeString("zh-CN",{hour12:false});
 const liveDetails=[
- {type:"score",name:"实时多空评分",score:q.score,detail:"LONG "+q.longScore.toFixed(1)+"分 · SHORT "+q.shortScore.toFixed(1)+"分 · 分差 "+Math.abs(q.longScore-q.shortScore).toFixed(1)+"分"},
- {type:"stage",name:"["+now+"] 实时行情",score:null,detail:"BTC/USDT 最新价 "+price.toFixed(2)+" · 6周期同步更新"},
+  {type:"stage",name:"["+now+"] 实时行情",score:null,detail:"BTC/USDT 最新价 "+price.toFixed(2)+" · 6周期同步更新"},
  {type:"stage",name:"["+now+"] 趋势判断",score:null,detail:"EMA20/EMA50 · 多周期方向一致性 · 趋势强度"},
  {type:"stage",name:"["+now+"] 动量判断",score:null,detail:"RSI14 · 当前动量方向 · 超买/超卖状态"},
  {type:"stage",name:"["+now+"] 波动判断",score:null,detail:"ATR14 · 波动率 · 动态止损/止盈距离"},
