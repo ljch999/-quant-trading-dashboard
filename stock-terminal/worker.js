@@ -69,8 +69,7 @@ function decide(frames,p){
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 const FEE=.0005,SLIP=.00015;
-function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side}
-async function tick(){
+function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side;s.decision=p.side==="LONG"?"LONG":"SHORT";s.decisionText="AI决策：已平仓 · "+(p.side==="LONG"?"做多":"做空")+" · "+reason+" · 本次盈亏 "+(u-fee>=0?"+":"")+(u-fee).toFixed(2)+"U";}nc function tick(){
  let ctl=JSON.parse(await r.get("jc:control")||'{"enabled":false,"amount":0}');
  if(ctl.resetAt&&ctl.resetAt>(s.lastResetAt||0)){s=resetState();s.lastResetAt=ctl.resetAt;await save();return}
  if(ctl.enabled&&!s.enabled){let a=Math.min(Math.max(0,+ctl.amount||0),s.balance);s.allocated=a;s.balance-=a;s.equity=s.balance+s.allocated;s.realized=0;s.positions=[];s.orders=[];add("自动化启动 · 多策略自适应")}
