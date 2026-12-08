@@ -1,1 +1,123 @@
-const markets=[['BTC/USDT',67240.20,2.14],['ETH/USDT',3528.41,1.62],['SOL/USDT',154.72,-0.83]];const $=s=>document.querySelector(s);$('#markets').innerHTML=markets.map(x=>`<div class="market"><strong>${x[0]}</strong><span class="${x[2]>=0?'up':'down'}">${x[2]>=0?'▲':'▼'} ${Math.abs(x[2])}%</span><div class="price">$ ${x[1].toLocaleString()}</div><span class="muted">模拟行情</span></div>`).join('');let balance=+localStorage.getItem('qt_balance')||1000;$('#balance').textContent=balance.toFixed(2);const stats=$('#stats');function seed(s){return s==='BTC/USDT'?67240:s==='ETH/USDT'?3528:154.7}function backtest(){const cap=+$('#capital').value||1000,lev=Math.max(1,+$('#leverage').value||1),strategy=$('#strategy').value,fee=.0006,n=240;let price=seed($('#symbol').value),cash=cap,pos=0,entry=0,trades=0,wins=0;for(let i=1;i<=n;i++){price*=1+(Math.random()-.48)*.018+Math.sin(i/17)*.006;const fast=price*(1+Math.sin(i/8)*.004),slow=price*(1+Math.cos(i/13)*.006);let sig=strategy==='EMA 趋势'?(fast>slow?1:-1):strategy==='RSI 反转'?(Math.sin(i/11)>0.45?-1:Math.sin(i/11)<-0.45?1:0):(i%24<5?1:i%24>18?-1:0);if(sig&&sig!==pos){if(pos){const r=pos*(price-entry)/entry*lev-fee;cash*=1+r;trades++;if(r>0)wins++}pos=sig;entry=price}}if(pos){const r=pos*(price-entry)/entry*lev-fee;cash*=1+r;trades++;if(r>0)wins++}const ret=(cash/cap-1)*100;let v=cap,peak=cap,dd=0,curve=[];for(let i=0;i<120;i++){v*=1+((cash/cap-1)/120)+(Math.random()-.5)*.008;peak=Math.max(peak,v);dd=Math.max(dd,(peak-v)/peak);curve.push(v)}const pf=trades?Math.max(.1,(wins/(trades-wins||1))*1.35):0;stats.innerHTML=[['总收益',(ret>=0?'+':'')+ret.toFixed(2)+'%'],['胜率',trades?(wins/trades*100).toFixed(1)+'%':'0%'],['最大回撤','-'+(dd*100).toFixed(2)+'%'],['Profit Factor',pf.toFixed(2)],['交易次数',trades]].map((s,i)=>`<div class="stat"><small>${s[0]}</small><b class="${i===0?(ret>=0?'up':'down'):''}">${s[1]}</b></div>`).join('');draw(curve)}function draw(p){const c=$('#chart'),r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=r.width*d;c.height=r.height*d;const x=c.getContext('2d');x.scale(d,d);const w=r.width,h=r.height,min=Math.min(...p),max=Math.max(...p);x.strokeStyle='#52627f';for(let i=1;i<5;i++){x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke()}x.strokeStyle='#68e0bd';x.lineWidth=2;x.beginPath();p.forEach((v,i)=>{const xx=i*(w-20)/(p.length-1)+10,yy=h-10-(v-min)/(max-min||1)*(h-30);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke()}$('#run').onclick=backtest;window.onresize=backtest;backtest();$('#order').onclick=()=>{const qty=+$('#qty').value||0;if(qty<=0)return;balance=Math.max(0,balance-qty*.01);localStorage.setItem('qt_balance',balance);$('#balance').textContent=balance.toFixed(2);const row=document.createElement('div');row.className='orderrow';row.innerHTML=`<span>${$('#symbol').value} · ${$('#side').value}</span><span>$${qty.toFixed(2)}</span>`;$('#orders').prepend(row)};$('#reset').onclick=()=>{balance=1000;localStorage.setItem('qt_balance',1000);$('#balance').textContent='1000.00';$('#orders').innerHTML=''};
+const API='https://api.gateio.ws/api/v4';
+const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT']];
+const $=s=>document.querySelector(s);
+const status=$('#dataStatus');
+let marketData={};
+let balance=+localStorage.getItem('qt_balance')||1000;
+$('#balance').textContent=balance.toFixed(2);
+
+async function gate(path){
+  const r=await fetch(API+path,{headers:{Accept:'application/json'}});
+  if(!r.ok) throw new Error('Gate API '+r.status);
+  return r.json();
+}
+
+async function loadMarkets(){
+  try{
+    const rows=await Promise.all(pairs.map(async ([name,symbol])=>{
+      const d=await gate('/spot/tickers?currency_pair='+symbol);
+      const t=d[0]||{};
+      return {name,symbol,last:+t.last||0,change:+t.change_percentage||0,high:+t.high_24h||0,low:+t.low_24h||0};
+    }));
+    marketData=Object.fromEntries(rows.map(x=>[x.name,x]));
+    $('#markets').innerHTML=rows.map(x=>`<div class="market"><strong>${x.name}</strong><span class="${x.change>=0?'up':'down'}">${x.change>=0?'▲':'▼'} ${Math.abs(x.change).toFixed(2)}%</span><div class="price">$ ${x.last.toLocaleString()}</div><span class="muted">Gate 实时行情 · 24h ${x.low.toLocaleString()} - ${x.high.toLocaleString()}</span></div>`).join('');
+    status.textContent='Gate 行情已连接 · '+new Date().toLocaleTimeString();
+  }catch(e){
+    status.textContent='Gate 行情连接失败，请检查网络/CORS';
+    console.error(e);
+  }
+}
+
+function ema(values,n){
+  const k=2/(n+1),out=[values[0]];
+  for(let i=1;i<values.length;i++) out.push(values[i]*k+out[i-1]*(1-k));
+  return out;
+}
+function rsi(values,n=14){
+  const out=Array(values.length).fill(50); let gain=0,loss=0;
+  for(let i=1;i<values.length;i++){
+    const d=values[i]-values[i-1],g=Math.max(d,0),l=Math.max(-d,0);
+    if(i<=n){gain+=g;loss+=l;if(i===n){gain/=n;loss/=n;}}
+    else {gain=(gain*(n-1)+g)/n;loss=(loss*(n-1)+l)/n;}
+    out[i]=loss===0?100:100-100/(1+gain/loss);
+  }
+  return out;
+}
+function runStrategy(candles,strategy,lev,fee){
+  const close=candles.map(x=>x.close), eFast=ema(close,12), eSlow=ema(close,26), rs=rsi(close,14);
+  let cash=+$('#capital').value||1000, pos=0, entry=0, wins=0,trades=0,grossWin=0,grossLoss=0;
+  const curve=[cash];
+  for(let i=30;i<close.length;i++){
+    let sig=0;
+    if(strategy==='EMA 趋势') sig=eFast[i]>eSlow[i]?1:-1;
+    else if(strategy==='RSI 反转') sig=rs[i]<30?1:rs[i]>70?-1:0;
+    else {
+      const look=close.slice(Math.max(0,i-20),i), hi=Math.max(...look),lo=Math.min(...look);
+      sig=close[i]>hi?1:close[i]<lo?-1:0;
+    }
+    if(sig && sig!==pos){
+      if(pos){
+        const pnl=pos*(close[i]-entry)/entry*lev;
+        const feeCost=Math.abs((close[i]-entry)/entry)*fee*lev;
+        const r=pnl-feeCost;
+        cash*=1+r;
+        trades++; if(r>0){wins++;grossWin+=r}else grossLoss+=Math.abs(r);
+      }
+      pos=sig; entry=close[i];
+    }
+    curve.push(cash);
+  }
+  if(pos){
+    const last=close[close.length-1],r=pos*(last-entry)/entry*lev-fee*lev;
+    cash*=1+r;trades++;if(r>0){wins++;grossWin+=r}else grossLoss+=Math.abs(r);
+    curve.push(cash);
+  }
+  let peak=curve[0],maxDD=0;
+  curve.forEach(v=>{peak=Math.max(peak,v);maxDD=Math.max(maxDD,(peak-v)/peak)});
+  return {cash,curve,ret:(cash/(+$('#capital').value||1000)-1)*100,win:trades?wins/trades*100:0,dd:maxDD*100,pf:grossLoss?grossWin/grossLoss:0,trades};
+}
+async function backtest(){
+  const symbol=$('#symbol').value.replace('/','_'), interval=$('#interval').value;
+  const cap=+$('#capital').value||1000,lev=Math.max(1,+$('#leverage').value||1);
+  status.textContent='正在从 Gate 加载 '+$('#symbol').value+' '+interval+' 历史 K 线…';
+  try{
+    const data=await gate('/spot/candlesticks?currency_pair='+symbol+'&interval='+interval+'&limit=1000');
+    const candles=data.map(x=>({t:+x[0],volume:+x[1],close:+x[2],high:+x[3],low:+x[4],open:+x[5]})).sort((a,b)=>a.t-b.t);
+    if(candles.length<50) throw new Error('K线数量不足');
+    const result=runStrategy(candles,$('#strategy').value,lev,.0006);
+    const stats=$('#stats');
+    stats.innerHTML=[
+      ['总收益',(result.ret>=0?'+':'')+result.ret.toFixed(2)+'%'],
+      ['胜率',result.win.toFixed(1)+'%'],
+      ['最大回撤','-'+result.dd.toFixed(2)+'%'],
+      ['Profit Factor',result.pf.toFixed(2)],
+      ['交易次数',result.trades]
+    ].map((s,i)=>`<div class="stat"><small>${s[0]}</small><b class="${i===0?(result.ret>=0?'up':'down'):''}">${s[1]}</b></div>`).join('');
+    draw(result.curve);
+    status.textContent='Gate 历史 K 线回测完成 · '+candles.length+' 根 · '+new Date().toLocaleTimeString();
+  }catch(e){
+    status.textContent='回测失败：'+e.message;
+    $('#stats').innerHTML='<div class="stat"><small>数据状态</small><b class="down">无法读取 Gate K线</b></div>';
+  }
+}
+function draw(p){
+  const c=$('#chart'),r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=r.width*d;c.height=r.height*d;
+  const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);
+  const w=r.width,h=r.height,min=Math.min(...p),max=Math.max(...p);
+  x.strokeStyle='#52627f';x.lineWidth=1;
+  for(let i=1;i<5;i++){x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke()}
+  x.strokeStyle='#68e0bd';x.lineWidth=2;x.beginPath();
+  p.forEach((v,i)=>{const xx=i*(w-20)/(p.length-1)+10,yy=h-10-(v-min)/(max-min||1)*(h-30);i?x.lineTo(xx,yy):x.moveTo(xx,yy)});x.stroke();
+}
+$('#run').onclick=backtest;
+window.addEventListener('resize',()=>{if($('#stats').children.length) backtest()});
+$('#order').onclick=()=>{
+  const qty=+$('#qty').value||0;if(qty<=0)return;
+  balance=Math.max(0,balance-qty*.01);localStorage.setItem('qt_balance',balance);$('#balance').textContent=balance.toFixed(2);
+  const row=document.createElement('div');row.className='orderrow';
+  row.innerHTML=`<span>${$('#symbol').value} · ${$('#side').value}</span><span>$${qty.toFixed(2)}</span>`;$('#orders').prepend(row);
+};
+$('#reset').onclick=()=>{balance=1000;localStorage.setItem('qt_balance',1000);$('#balance').textContent='1000.00';$('#orders').innerHTML=''};
+loadMarkets();
+setInterval(loadMarkets,10000);
+backtest();
