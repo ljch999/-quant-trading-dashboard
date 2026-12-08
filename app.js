@@ -35,7 +35,7 @@ $('#longBtn').onclick=()=>{side='long';$('#longBtn').classList.add('active');$('
 $('#openTrade').onclick=openTrade;$('#runBacktest').onclick=runBacktest;$('#scanNow')?.addEventListener('click',scanTop);$('#indPeriod')?.addEventListener('change',updateIndicators);$('#tf').onchange=load;$('#refresh').onclick=load;$('#marketSelect')?.addEventListener('change',e=>selectMarket(e.target.value));setInterval(checkStops,1000);load();
 // ===== AI AUTO PAPER AGENT =====
 let aiTimer=null,aiOn=false,aiBusy=false,aiLastTrade=0,aiDayStart=sim.balance,aiDayKey=new Date().toLocaleDateString();
-function aiConfig(){return{risk:+$('#aiRisk')?.value||1,daily:+$('#aiDaily')?.value||3,max:+$('#aiMaxPos')?.value||2,mode:$('#aiMode')?.value||'auto'}}
+function aiConfig(){return{risk:+$('#aiRisk')?.value||1,daily:+$('#aiDaily')?.value||3,max:Math.max(1,Math.min(100,+$('#aiMaxPos')?.value||2)),maxLev:Math.max(1,Math.min(100,+$('#aiMaxLev')?.value||100)),notional:Math.max(1,+$('#aiNotional')?.value||100),tp:Math.max(0,+$('#aiTP')?.value||2),sl:Math.max(0,+$('#aiSL')?.value||1),mode:$('#aiMode')?.value||'auto'}}
 function aiAutoLeverage(p){let v=p.price?((p.atr||0)/p.price*100):1;let stop=Math.max(.35,Math.min(2.5,v*1.5));return Math.max(1,Math.min(100,Math.floor(8/stop)))}
 function aiResetDay(){let k=new Date().toLocaleDateString();if(k!==aiDayKey){aiDayKey=k;aiDayStart=sim.balance}}
 function aiDailyLoss(){return Math.max(0,(aiDayStart-sim.balance)/Math.max(1,aiDayStart)*100)}
@@ -102,7 +102,7 @@ async function aiModelTick(){
     if(!r.ok||!j.ok)throw Error(j.error||'AI API error');
     let d=j.decision||{},p=pairs.map(x=>({name:x[0],symbol:x[1]})).find(x=>x.symbol===d.symbol);
     d.p=p?{...p,price:mkt[p.symbol]?.last||bars[p.symbol]?.at(-1)?.c||0,atr:atr(bars[p.symbol]||[],14),score:quantScore(bars[p.symbol]||[]).score}:null;
-    d.leverage=Math.max(1,Math.min(100,Number(d.leverage)||1));
+    d.leverage=Math.max(1,Math.min(cfg.maxLev,Number(d.leverage)||1));
     d.reason=(d.strategy?'['+d.strategy+'] ':'')+(d.reason||'大模型完成分析')+' · 置信度 '+(Number(d.confidence)||0)+'% · '+d.leverage+'x';
     aiRender(d);
     if((d.action==='LONG'||d.action==='SHORT')&&d.p&&(Date.now()-aiLastTrade)>=(+$('#cooldown')?.value||60)*1000)aiOpenModel(d);
@@ -112,13 +112,13 @@ async function aiModelTick(){
 }
 function aiOpenModel(d){
   if(!d.p||sim.positions.some(x=>x.symbol===d.p.symbol))return false;
-  let cfg=aiConfig(),p=d.p.price,lev=Math.max(1,Math.min(100,Number(d.leverage)||1));
+  let cfg=aiConfig(),p=d.p.price,lev=Math.max(1,Math.min(cfg.maxLev,Number(d.leverage)||1));
   let riskPct=Math.max(.1,Math.min(cfg.risk,Number(d.riskPct)||cfg.risk));
-  let stopPct=Math.max(.2,Math.min(5,Number(d.slPct)||1));
+  let stopPct=cfg.sl>0?Math.max(.2,Math.min(5,cfg.sl)):Math.max(.2,Math.min(5,Number(d.slPct)||1));
   let riskCash=Math.max(1,sim.balance*riskPct/100);
-  let notional=Math.max(10,Math.min(sim.balance*.25,riskCash/(stopPct/100)));
+  let notional=Math.max(1,Math.min(cfg.notional,riskCash/(stopPct/100)));
   let margin=notional/lev;if(margin>available())return false;
-  let takePct=Math.max(.3,Math.min(10,Number(d.tpPct)||stopPct*1.8));
+  let takePct=cfg.tp>0?Math.min(10,cfg.tp):Math.max(.3,Math.min(10,Number(d.tpPct)||stopPct*1.8));
   let s=d.action==='LONG'?'long':'short';
   sim.positions.push({id:Date.now(),symbol:d.p.symbol,side:s,entry:p,notional,leverage:lev,tp:takePct,sl:stopPct,margin,ai:true,model:true});
   sim.orders.unshift({time:new Date().toLocaleString(),type:'AI MODEL OPEN '+s.toUpperCase(),symbol:d.p.symbol,price:p,notional,leverage:lev});
@@ -135,5 +135,5 @@ function setAi(on){
   if(on)aiTick();
 }
 $('#aiToggle')?.addEventListener('click',()=>setAi(!aiOn));
-$('#aiRisk')?.addEventListener('change',aiTick);$('#aiDaily')?.addEventListener('change',aiTick);$('#aiMaxPos')?.addEventListener('change',aiTick);$('#aiMode')?.addEventListener('change',aiTick);
+$('#aiRisk')?.addEventListener('change',aiTick);$('#aiDaily')?.addEventListener('change',aiTick);$('#aiMaxPos')?.addEventListener('change',aiTick);$('#aiMaxLev')?.addEventListener('change',aiTick);$('#aiNotional')?.addEventListener('change',aiTick);$('#aiTP')?.addEventListener('change',aiTick);$('#aiSL')?.addEventListener('change',aiTick);$('#aiMode')?.addEventListener('change',aiTick);
 setTimeout(()=>{if($('#aiToggle'))aiRender({action:'WAIT',reason:'点击 AI AUTO 后接入高级大模型，实时分析 TOP 10'})},800);
