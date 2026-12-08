@@ -1,4 +1,4 @@
-const http=require('http'),fs=require('fs'),path=require('path'),{URL}=require('url'),{createClient}=require('redis');
+const http=require('http'),fs=require('fs'),path=require('path'),{URL}=require('url'),{createClient}=require('redis'),{spawn}=require('child_process');
 const PORT=process.env.PORT||10000,root=path.join(__dirname,'public');
 const H={'User-Agent':'Jiacheng-BTC-Quant/2.1','Accept':'application/json'};
 const redisUrl=process.env.REDIS_URL||'';
@@ -26,4 +26,4 @@ http.createServer((req,res)=>{
  let p=path.normalize(path.join(root,u.pathname==='/'?'/index.html':u.pathname));
  if(!p.startsWith(root))return out(res,{error:'forbidden'},403);
  fs.readFile(p,(e,b)=>{if(e){res.writeHead(404);return res.end('Not found')}const ct={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css'}[path.extname(p)]||'application/octet-stream';res.writeHead(200,{'Content-Type':ct});res.end(b)})
-}).listen(PORT,()=>console.log('Jiacheng Gate BTC Quant listening on '+PORT));
+}).listen(PORT,()=>{console.log('Jiacheng Gate BTC Quant listening on '+PORT);if(redisUrl){const w=spawn(process.execPath,[path.join(__dirname,'worker.js')],{env:process.env,stdio:'inherit'});w.on('exit',(c)=>console.log('automation worker exited',c));}});
