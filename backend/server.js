@@ -65,6 +65,27 @@ app.get('/api/gate/candlesticks',async(req,res)=>{
   }catch(e){res.status(502).json({ok:false,error:safeError(e)})}
 });
 
+app.get('/api/news/global',async(req,res)=>{
+  try{
+    const limit=Math.min(Math.max(Number(req.query.limit)||20,5),40);
+    const query=encodeURIComponent('(bitcoin OR ethereum OR crypto OR cryptocurrency OR blockchain OR bitcoin ETF OR crypto regulation)');
+    const url='https://api.gdeltproject.org/api/v2/doc/doc?query='+query+'&mode=artlist&maxrecords='+limit+'&format=json&sort=datedesc';
+    const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(7000)});
+    if(!r.ok) throw new Error('GDELT '+r.status);
+    const data=await r.json();
+    const items=(data.articles||[]).map(a=>{
+      const title=String(a.title||'').trim();
+      const text=title.toLowerCase();
+      let impact='市场';
+      if(/hack|exploit|ban|lawsuit|sec|crackdown|liquidat|selloff|outflow|fraud|collapse|bankrupt/.test(text)) impact='利空';
+      else if(/etf|approval|approved|inflow|adoption|launch|partnership|reserve|surge|rally|bull|record high/.test(text)) impact='利多';
+      return {title,url:a.url||'',source:a.domain||'全球媒体',time:a.seendate||a.socialimage||'',impact};
+    }).filter(x=>x.title&&x.url);
+    res.set('Cache-Control','no-store');
+    res.json({ok:true,updatedAt:new Date().toISOString(),items});
+  }catch(e){res.status(502).json({ok:false,error:safeError(e),items:[]})}
+});
+
 app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));
 
 app.post('/api/ai/analyze',async(req,res)=>{
