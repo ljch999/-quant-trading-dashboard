@@ -246,7 +246,7 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  const lastExitOrder=s.orders.at(-1)?.text||"";
  const currentVol=(q.at||price*.003)/Math.max(price,1);const exitWait=lastExitOrder.includes("止损")?clamp(26000*(currentVol/.004),18000,45000):lastExitOrder.includes("动量衰减")||lastExitOrder.includes("信号快速衰减")?clamp(14000*(currentVol/.004),9000,24000):clamp(9000*(currentVol/.004),6000,18000);
  const exitCooldown=Date.now()-(s.lastExit||0)<(s.lastExitSide?exitWait:0);
- const pendingNow=Date.now(),pendingGrace=clamp(6500+(q.score>=86?4500:0)+(q.marketRegime==="trend"?2500:0),6500,13000);const regimeEntryFloor=q.marketRegime==="trend"?63:q.marketRegime==="volatile"?68:q.marketRegime==="range"?64:65;const volatilityPct=(q.at||price*.003)/Math.max(price,1);const volatilityAdj=volatilityPct>.012?3:volatilityPct>.008?2:volatilityPct<.003?-1:0;const dynamicEntryFloor=clamp(regimeEntryFloor+volatilityAdj,60,71);const scoreGapFloor=q.score>=88?1.5:q.score>=80?2:2.5;
+ const pendingNow=Date.now(),pendingGrace=clamp(6500+(q.score>=86?4500:0)+(q.marketRegime==="trend"?2500:0),6500,13000);const regimeEntryFloor=q.marketRegime==="trend"?63:q.marketRegime==="volatile"?68:q.marketRegime==="range"?64:65;const volatilityPct=(q.at||price*.003)/Math.max(price,1);const volatilityAdj=volatilityPct>.012?3:volatilityPct>.008?2:volatilityPct<.003?-1:0;const dynamicEntryFloor=clamp(regimeEntryFloor+volatilityAdj,60,71);const scoreGapFloor=q.score>=90?1.25:q.score>=82?1.75:2.25;
  if(q.side!=="WAIT"&&q.score>=dynamicEntryFloor&&!exitCooldown){
   if(s.pendingSide===q.side){s.pendingCount=(s.pendingCount||0)+1;s.pendingBestScore=Math.max(s.pendingBestScore||0,q.score)}
   else{s.pendingSide=q.side;s.pendingCount=1;s.pendingBestScore=q.score}
@@ -258,17 +258,17 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  const adaptiveEntryReady=q.side!=="WAIT"&&entryStrength>0&&s.pendingSide===q.side&&(s.pendingCount>=1||entryStrength>=2);
  const entryCooldown=clamp(12000-(q.score>=90?5500:0)-(q.score>=82?3000:0)-(q.score>=72?1500:0)-(volatilityPct>.009?1800:0),3500,12000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
-  const oppositePositions=s.positions.filter(p=>p.side!==q.side);
+  const oppositePositions=s.positions.filter(p=>p.side!==q.side);\n  const oppositeRisk=oppositePositions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0);\n  const strongReversal=q.reverseConfirmed&&q.score>=76&&oppositePositions.length>0;
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*.9995:price<=avg*1.0005);
   const lastSame=same.at(-1),newStrategy=q.evidence?.strategy||"";
   const strategyChanged=!lastSame||lastSame.strategy!==newStrategy;
   const addQuality=q.score>=66&&(q.evidence?.trend||0)>=3&&(q.evidence?.mom||0)>=1;const strongAdd=q.score>=80&&(q.evidence?.trend||0)>=6;const addSignalStable=strongAdd||strategyChanged||!lastSame;
   const sameSideCooldown=!!lastSame&&Date.now()-(lastSame.openedAt||0)<(strongAdd?10000:15000);
-  const addAllowed=!!q.side&&q.side!=="WAIT"&&favorable&&addQuality&&addSignalStable&&!sameSideCooldown;
+  const drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak));\n  const addAllowed=!!q.side&&q.side!=="WAIT"&&favorable&&addQuality&&addSignalStable&&!sameSideCooldown&&drawdown<0.12&&(!oppositePositions.length||!strongReversal);
   if(addAllowed&&!sameSideCooldown){
    const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
-   const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005);
+   const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005);
    const totalRiskUsed=s.positions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0),cap=Math.max(50,s.equity)*riskPct;
    const lossPenalty=clamp(1-(s.lossStreak||0)*.12,.55,1);
    const regimeRisk=q.marketRegime==="trend"?1.12:q.marketRegime==="volatile"?.78:q.marketRegime==="range"?.88:1;const openRiskCap=clamp(.08*lossPenalty*regimeRisk*(q.score>=90?1.15:q.score>=80?1:.88),.032,.09);
