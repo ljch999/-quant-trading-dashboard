@@ -102,7 +102,7 @@ function updatePlanUI(){
  up.textContent=vipMode?'当前已是VIP':'开通VIP';
  document.body.classList.toggle('vip-mode',vipMode);
 }
-function setPlan(v){vipMode=v;localStorage.setItem('jiachengPlan',v?'vip':'free');updatePlanUI();
+function setPlan(v){if(v&&!vipMode){let p=prompt('请输入VIP解锁密码');if(p!=='88888'){alert('VIP密码错误');return}}vipMode=v;localStorage.setItem('jiachengPlan',v?'vip':'free');updatePlanUI();
  if(!v){$('#aiToggle')?.setAttribute('disabled','disabled');$('#aiReason')&&( $('#aiReason').textContent='VIP功能：请切换VIP版');}
  else $('#aiToggle')?.removeAttribute('disabled');
 }
