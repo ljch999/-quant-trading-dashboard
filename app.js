@@ -1,6 +1,6 @@
 const API=location.origin,WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
 const $=s=>document.querySelector(s), qsa=s=>[...document.querySelectorAll(s)];
-let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSockets=[],currentTf='1h',aiOn=false,aiTimer=null;
+let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSockets=[],currentTf='1h',aiOn=false,aiTimer=null,newsTimer=null;
 let sim=JSON.parse(localStorage.getItem('jcPaperV3')||'null')||{balance:1000,positions:[],orders:[]};
 let vip=localStorage.getItem('jiachengPlan')==='vip';
 const fmt=(x,d=2)=>Number(x||0).toLocaleString(undefined,{maximumFractionDigits:d}), pct=x=>(x>=0?'+':'')+fmt(x,2)+'%';
@@ -10,6 +10,23 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const fallback=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['BNB/USDT','BNB_USDT'],['SUI/USDT','SUI_USDT'],['ADA/USDT','ADA_USDT'],['LINK/USDT','LINK_USDT'],['AVAX/USDT','AVAX_USDT']];
 
 function setStatus(t){$('#status').textContent=t}
+function newsEsc(s){return String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function newsAge(iso){const t=Date.parse(iso||'');if(!Number.isFinite(t))return '';const sec=Math.max(0,Math.floor((Date.now()-t)/1000));if(sec<60)return '刚刚';if(sec<3600)return Math.floor(sec/60)+'分钟前';if(sec<86400)return Math.floor(sec/3600)+'小时前';return Math.floor(sec/86400)+'天前'}
+function renderNews(items=[]){
+  const list=$('#newsList'),status=$('#newsStatus');if(!list)return;
+  if(!items.length){list.innerHTML='<div class="news-empty">暂时没有抓到新的全球重点消息</div>';if(status)status.textContent='等待新消息';return}
+  list.innerHTML=items.slice(0,20).map(x=>{
+    const impact=x.impact||'市场'; const cls=impact==='利多'?'up':impact==='利空'?'down':'hot';
+    return '<article class="news-item"><div class="news-meta">'+newsEsc(newsAge(x.time))+'<span class="news-source">'+newsEsc(x.source||x.domain||'全球')+'</span></div><div class="news-title"><a href="'+newsEsc(x.url||'#')+'" target="_blank" rel="noopener noreferrer">'+newsEsc(x.title)+'</a></div><span class="news-tag '+cls+'">'+newsEsc(impact)+'</span></article>'
+  }).join('');
+  if(status)status.textContent='● 全球实时 · '+new Date().toLocaleTimeString();
+}
+async function loadNews(){
+  const status=$('#newsStatus');if(status)status.textContent='● 更新中…';
+  try{const r=await fetch(API+'/api/news/global?limit=20',{cache:'no-store'});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'新闻服务异常');renderNews(j.items||[])}
+  catch(e){if(status)status.textContent='新闻连接重试中';}
+}
+function startNews(){loadNews();if(newsTimer)clearInterval(newsTimer);newsTimer=setInterval(loadNews,15000)}
 function updatePlan(){
   $('#planBadge').textContent=vip?'VIP版':'免费版';$('#planBadge').className='badge '+(vip?'vip':'');
   $('#planTitle').textContent=vip?'VIP版':'免费版';$('#planDesc').textContent=vip?'全量化功能 · AI AUTO · 回测 · 风控 · 扫描':'实时行情 · K线 · 模拟交易';
@@ -50,8 +67,14 @@ function renderCards(){
 }
 function updatePrices(){
   const m=mkt[selected]||{};$('#heroPrice').textContent='$'+fmt(m.last,6);$('#heroChange').textContent=pct(m.change||0);$('#heroChange').className=m.change>=0?'up':'down';
+  updateMarketNewsFromTicker();
   qsa('#marketCards .card').forEach(b=>{const x=mkt[b.dataset.s]||{};const strong=b.querySelector('strong'),em=b.querySelector('em');if(strong)strong.textContent='$'+fmt(x.last,6);if(em){em.textContent=pct(x.change||0);em.className=x.change>=0?'up':'down'}});
   $('#lastUpdate').textContent=new Date().toLocaleTimeString();
+}
+function updateMarketNewsFromTicker(){
+  const live=pairs.map(p=>({symbol:p[0],change:(mkt[p[1]]||{}).change||0,vol:(mkt[p[1]]||{}).vol||0})).filter(x=>x.change!==0);
+  if(!live.length)return;
+  live.sort((a,b)=>Math.abs(b.change)-Math.abs(a.change));
 }
 function renderHot(){const a=pairs.map(p=>({p,m:mkt[p[1]]||{}}));$('#hotList').innerHTML=a.map((x,i)=>'<button data-s="'+x.p[1]+'" class="hot-item '+(x.p[1]===selected?'sel':'')+'"><span>#'+(i+1)+' '+x.p[0]+'</span><b>$'+fmt(x.m.last,6)+'</b><em class="'+(x.m.change>=0?'up':'down')+'">'+pct(x.m.change||0)+'</em></button>').join('');qsa('.hot-item').forEach(b=>b.onclick=()=>selectMarket(b.dataset.s))}
 function fillSelects(){const html=pairs.map(p=>'<option value="'+p[1]+'">'+p[0]+'</option>').join('');['marketSelect','tradeSymbol','signalSymbol'].forEach(id=>{const el=$('#'+id);if(el){const old=el.value;el.innerHTML=html;el.value=pairs.some(p=>p[1]===old)?old:selected}});const p=pairs.find(x=>x[1]===selected);if(p)$('#symbolTitle').textContent=p[0]}
@@ -90,6 +113,6 @@ function bind(){
   $('#runBacktest').onclick=()=>requireVip(backtest);$('#scanNow').onclick=()=>requireVip(scan);
   $('#aiToggle').onclick=()=>requireVip(()=>{aiOn=!aiOn;$('#aiToggle').textContent=aiOn?'ON':'OFF';$('#aiToggle').className=aiOn?'ai-on':'ai-off';if(aiTimer)clearInterval(aiTimer);if(aiOn){aiAnalyze();aiTimer=setInterval(aiAnalyze,15000)}});
   $('#planToggle').onclick=()=>requireVip(()=>{});$('#upgradeBtn').onclick=()=>requireVip(()=>{});$('#rechargeBtn').onclick=()=>$('#rechargeModal').hidden=false;$('#closeRecharge').onclick=()=>$('#rechargeModal').hidden=true;qsa('[data-plan]').forEach(b=>b.onclick=()=>alert('已选择'+(b.dataset.plan==='monthly'?'包月 20 USDT':'包年 200 USDT')+'。请配置微信收款二维码/支付链接。'));
-  window.addEventListener('resize',drawChart);updatePlan();load();
+  window.addEventListener('resize',drawChart);updatePlan();startNews();load();
 }
 document.addEventListener('DOMContentLoaded',bind);
