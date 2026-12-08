@@ -49,7 +49,18 @@ function decide(frames,p){
    const rsx=side==="LONG"?Math.max(0,z.rsi-66):Math.max(0,34-z.rsi),ps=side==="LONG"?Math.max(0,(z.above?z.trend:0)-20):Math.max(0,(z.below?z.trend:0)-20);stretch+=Math.min(20,rsx*1.25+ps*.4)*ww;
   }
   if(!w)return 0;let score=(total/w)*.46+(agree/w)*27+(quality/w)*.46-stretch/w;if(hBias===side)score+=9;else if(hBias!=="FLAT")score-=9;
-  const micro=info["5m"],microAtr=Math.max(micro?.atr||0,Math.max(p,1)*.0005),liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*.00025)):0;score+=side==="LONG"?clamp(liveDelta*8,-12,12):clamp(-liveDelta*8,-12,12);return clamp(score,0,99);
+  const micro=info["5m"],microAtr=Math.max(micro?.atr||0,Math.max(p,1)*.0005),liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*.00025)):0;score+=side==="LONG"?clamp(liveDelta*8,-12,12):clamp(-liveDelta*8,-12,12);
+  // 多空评分独立保留反向证据：弱势方向也显示真实力量，不再因候选策略为空直接变成0。
+  let counter=0,cw=0;
+  for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];cw+=ww;const directional=side==="LONG"
+    ? clamp((z.rsi-50)*.7,-14,14)+clamp((p-(z.e20||p))/Math.max(z.atr,p*.00025)*4,-10,10)+(z.bull?8:-8)+(z.volume?2:0)
+    : clamp((50-z.rsi)*.7,-14,14)+clamp(((z.e20||p)-p)/Math.max(z.atr,p*.00025)*4,-10,10)+(z.bear?8:-8)+(z.volume?2:0);
+    counter+=clamp(28+directional,6,48)*ww;
+  }
+  const evidenceScore=cw?counter/cw:6;
+  // 主要评分仍负责开仓判断；反向证据只用于避免UI出现“虚假的0分”。
+  score=score<=0?evidenceScore:score*.82+evidenceScore*.18;
+  return clamp(score,6,99);
  };
  const modes=["LONG","SHORT"].map(side=>{const market=scoreSide(side),best=filteredCandidates.filter(q=>q.side===side&&shortTfs.includes(q.tf)).sort((a,b)=>b.base-a.base)[0],styleBonus=best?best.base*.38:0;return{mode:"short",side,score:clamp(market*.66+styleBonus,0,99),best};}).sort((a,b)=>b.score-a.score);
  const best=modes[0],longScore=modes.find(x=>x.side==="LONG")?.score||0,shortScore=modes.find(x=>x.side==="SHORT")?.score||0;
