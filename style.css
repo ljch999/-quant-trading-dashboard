@@ -137,3 +137,9 @@ footer{opacity:.75}
   .coin{border-radius:5px}
   .plan-banner{border-radius:6px}
 }
+
+
+/* VIP gated features */
+.qtab.vip-locked{color:#7b6b91!important;border-color:#342a42!important;background:#0d0b12!important}
+.qtab.vip-locked:hover{color:#caa8ff!important;border-color:#5a4675!important}
+.vip-lock-note{font-size:8px;color:#8d7aa4;margin-left:6px}
