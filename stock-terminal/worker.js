@@ -7,10 +7,10 @@ const E=(a,n)=>{if(!a.length)return 0;let e=a[0],k=2/(n+1);for(let i=1;i<a.lengt
 const RS=(a,n=14)=>{if(a.length<n+1)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];d>0?g+=d:l-=d}return l?100-100/(1+g/l):100};
 const AT=(c,n=14)=>{if(c.length<n+1)return 0;let z=0;for(let i=c.length-n;i<c.length;i++)z+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c));return z/n};
 const add=(text,pnl=0)=>{s.orders.push({time:new Date().toLocaleTimeString("zh-CN"),text,pnl});s.orders=s.orders.slice(-50)};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function decide(frames,p){
  const info={}, candidates=[], weights={"5m":1,"15m":1.15,"30m":1.25,"1h":1.4,"4h":1.7,"1d":2};
  const groups={short:["5m","15m","30m"],mid:["30m","1h","4h"],long:["4h","1d"]};
- const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
  for(const tf of Object.keys(frames)){
   const x=frames[tf],C=x.map(z=>z.c),close=C.at(-1),prev=C.at(-2);
   if(!close||!prev||C.length<30)continue;
