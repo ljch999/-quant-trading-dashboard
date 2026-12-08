@@ -16,12 +16,16 @@ function decide(frames,p){
   const high=Math.max(...x.slice(-20,-1).map(z=>z.h)),low=Math.min(...x.slice(-20,-1).map(z=>z.l)),trend=clamp(Math.abs(e20-e50)/Math.max(atr,1)*12,0,30),mom=clamp(Math.abs(rsi-50)*1.15,0,25),vol=volNow>=avgV*1.15?12:volNow>=avgV*1.03?7:volNow>=avgV*.85?3:0;
   const z={e20,e50,rsi,atr,bull:e20>e50,bear:e20<e50,above:p>e20,below:p<e20,volume:volNow>=avgV*1.03,breakUp:p>high,breakDn:p<low,trend,mom,vol,high,low,volumeRatio:avgV?volNow/avgV:1};info[tf]=z;
   if(tf==="1h")continue;
-  const trendOk=regime==="trend"||regime==="volatile"||regime==="mixed",rangeOk=regime==="range"||regime==="mixed";\n  const breakUpQuality=z.breakUp&&z.volume&&(close-high)>=Math.max(atr*.10,p*.00025),breakDnQuality=z.breakDn&&z.volume&&(low-close)>=Math.max(atr*.10,p*.00025);\n  const tl=z.bull&&z.above&&trendOk?52+trend+mom+vol:0,ts=z.bear&&z.below&&trendOk?52+trend+mom+vol:0,bl=breakUpQuality&&close>high&&trendOk?70+trend+mom+vol:0,bs=breakDnQuality&&close<low&&trendOk?70+trend+mom+vol:0;
+  const trendOk=regime==="trend"||regime==="volatile"||regime==="mixed",rangeOk=regime==="range"||regime==="mixed";
+  const breakUpQuality=z.breakUp&&z.volume&&(close-high)>=Math.max(atr*.10,p*.00025),breakDnQuality=z.breakDn&&z.volume&&(low-close)>=Math.max(atr*.10,p*.00025);
+  const tl=z.bull&&z.above&&trendOk?52+trend+mom+vol:0,ts=z.bear&&z.below&&trendOk?52+trend+mom+vol:0,bl=breakUpQuality&&close>high&&trendOk?70+trend+mom+vol:0,bs=breakDnQuality&&close<low&&trendOk?70+trend+mom+vol:0;
   const ml=z.rsi>54&&z.rsi<72&&close>prev?48+mom+vol:0,ms=z.rsi<46&&z.rsi>28&&close<prev?48+mom+vol:0,rl=z.bull&&p>high&&prev<=high&&z.volume?68+trend+mom+vol:0,rs=z.bear&&p<low&&prev>=low&&z.volume?68+trend+mom+vol:0;
   const meanL=rangeOk&&z.rsi<30&&close>prev?42+(30-z.rsi)*1.1:0,meanS=rangeOk&&z.rsi>70&&close<prev?42+(z.rsi-70)*1.1:0;
   for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
  }
- const h=info["1h"],hBias=h?(h.bull&&h.above?"LONG":h.bear&&h.below?"SHORT":"FLAT"):"FLAT";\n const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;\n const regime=env?(envTrend>=16&&envAtrPct>=0.0025?"trend":envAtrPct>=0.008?"volatile":envTrend<=8?"range":"mixed"):"mixed";
+ const h=info["1h"],hBias=h?(h.bull&&h.above?"LONG":h.bear&&h.below?"SHORT":"FLAT"):"FLAT";
+ const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;
+ const regime=env?(envTrend>=16&&envAtrPct>=0.0025?"trend":envAtrPct>=0.008?"volatile":envTrend<=8?"range":"mixed"):"mixed";
  const scoreSide=side=>{let total=0,w=0,agree=0,quality=0,stretch=0;
   for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const aligned=(side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear);
    if(aligned){agree+=ww;total+=(z.trend+z.mom+z.vol+24)*ww}else total+=Math.max(0,10-z.trend*.2)*ww;
@@ -159,7 +163,9 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const regimeChanged=q.regime&&prevRegime&&q.regime!==prevRegime;
   const strategyChanged=q.evidence?.strategy&&prevStrategy&&q.evidence.strategy!==prevStrategy;
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
-  const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;\n  const fastDecay=q.side===p.side&&q.score<(p.score||99)-18&&age>60000&&floating<=0;\n  const momentumFade=q.side===p.side&&q.score<64&&age>90000;
+  const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
+  const fastDecay=q.side===p.side&&q.score<(p.score||99)-18&&age>60000&&floating<=0;
+  const momentumFade=q.side===p.side&&q.score<64&&age>90000;
   if(opposite&&q.score>=72){p.reversalWatch=true;p.reversalReason="新方向评分 "+q.score+" · "+(q.evidence?.strategy||"新策略")+" · "+(q.evidence?.tf||"多周期")}
   if(!opposite&&q.side===p.side){p.reversalWatch=false}
   if(scoreDrop||regimeChanged||strategyChanged){
@@ -172,7 +178,8 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const marketChangeExit=adaptiveSwitch&&!hit&&!reversal;
   if(hit||age>holdLimit||trendWeak||reversal||marketChangeExit||fastDecay||momentumFade)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓状态切换":reversal?"AI强趋势反转平仓":fastDecay?"AI信号快速衰减退出":momentumFade?"AI动量衰减退出":marketChangeExit?"AI行情变化切换":"AI趋势信号减弱")
  }
- if(q.side!=="WAIT"&&q.score>=68){if(s.pendingSide===q.side)s.pendingCount=(s.pendingCount||0)+1;else{s.pendingSide=q.side;s.pendingCount=1}}else{s.pendingSide="WAIT";s.pendingCount=0}\n if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0&&(s.pendingCount>=2||q.score>=88)){
+ if(q.side!=="WAIT"&&q.score>=68){if(s.pendingSide===q.side)s.pendingCount=(s.pendingCount||0)+1;else{s.pendingSide=q.side;s.pendingCount=1}}else{s.pendingSide="WAIT";s.pendingCount=0}
+ if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0&&(s.pendingCount>=2||q.score>=88)){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const oppositePositions=s.positions.filter(p=>p.side!==q.side);
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
