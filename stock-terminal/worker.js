@@ -182,11 +182,11 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   if(hit||age>holdLimit||trendWeak||reversal)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓时间到期":reversal?"AI强趋势反转平仓":"AI趋势失效平仓")
  }
  if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
-  const same=s.positions.filter(p=>p.side===q.side), maxPositions=5, existing=same.length;
+  const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*1.001:price<=avg*0.999);
   const sameSideCooldown=s.lastExitSide===q.side&&Date.now()-s.lastExit<30000;
-  const addAllowed=!same.length||(q.score>=72&&favorable&&existing<maxPositions);
+  const addAllowed=!same.length||(q.score>=72&&favorable);
   if(addAllowed&&!sameSideCooldown){
    const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
    const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005);
