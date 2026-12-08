@@ -25,11 +25,15 @@ async function load(){
         high:+x.high_24h||0,low:+x.low_24h||0
       };
     });
-    const results=await Promise.allSettled(pairs.map(async p=>[p[1],await getBars(p[1])]));
-    results.forEach(r=>{if(r.status==='fulfilled')bars[r.value[0]]=r.value[1]});
+    // 先显示行情，再后台加载K线，避免打开页面被10个K线请求拖慢
     render();
     connect();
     $('#status').textContent='● GATE LIVE';
+    // 当前选中币种优先加载，用户打开页面马上就能看到完整K线
+    try{bars[selected]=await getBars(selected);render()}catch(e){console.warn('selected candle',e)}
+    // 其余K线放到后台加载，不阻塞首屏
+    Promise.allSettled(pairs.filter(p=>p[1]!==selected).map(async p=>[p[1],await getBars(p[1])]))
+      .then(results=>{results.forEach(r=>{if(r.status==='fulfilled')bars[r.value[0]]=r.value[1]});if(selected)render()});
   }catch(e){
     console.error(e);
     $('#status').textContent='● CONNECTION ERROR';
