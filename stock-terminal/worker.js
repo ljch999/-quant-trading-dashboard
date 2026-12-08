@@ -24,7 +24,7 @@ function decide(frames,p){
   const breakoutLong=z.bull&&z.breakUp&&z.volume&&close>high?72+trend+mom+vol:0,breakoutShort=z.bear&&z.breakDn&&z.volume&&close<low?72+trend+mom+vol:0;
   const momentumLong=z.rsi>55&&z.rsi<72&&close>prev?48+mom+vol:0,momentumShort=z.rsi<45&&z.rsi>28&&close<prev?48+mom+vol:0;
   const meanLong=z.rsi<32&&close>prev?45+(32-z.rsi)*1.2:0,meanShort=z.rsi>68&&close<prev?45+(z.rsi-68)*1.2:0;
-  for(const q of [["LONG","趋势跟随",trendLong],["SHORT","趋势跟随",trendShort],["LONG","突破",breakoutLong],["SHORT","突破",breakoutShort],["LONG","动量",momentumLong],["SHORT","动量",momentumShort],["LONG","均值回归",meanLong],["SHORT","均值回归",meanShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr});
+  for(const q of [["LONG","趋势跟随",trendLong],["SHORT","趋势跟随",trendShort],["LONG","突破",breakoutLong],["SHORT","突破",breakoutShort],["LONG","动量",momentumLong],["SHORT","动量",momentumShort],["LONG","均值回归",meanLong],["SHORT","均值回归",meanShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:avgV?volNow/avgV:1});
  }
  const scoreMode=(mode,side)=>{
   let total=0,w=0,agree=0,quality=0,stretch=0;
@@ -64,7 +64,7 @@ function decide(frames,p){
  if(gap<2.5&&best.score<66)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
  const q=best.best;
  const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
- return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis};
+ return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis,evidence:q,regime:best.mode};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
@@ -116,7 +116,10 @@ const liveDetails=[
  {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"趋势跟随 · 突破 · 动量 · 均值回归同时评估"},
  {type:"stage",name:"["+now+"] 周期选择",score:null,detail:"短线 / 中线 / 长线动态比较，不固定周期"},
  {type:"stage",name:"["+now+"] 多空比较",score:q.score,detail:"当前最优方向 "+(q.side==="LONG"?"做多":q.side==="SHORT"?"做空":"等待")+" · 综合评分 "+q.score},
- {type:"stage",name:"["+now+"] 当前决策",score:q.score,detail:s.decisionText}
+ {type:"stage",name:"["+now+"] 当前决策",score:q.score,detail:s.decisionText},
+ {type:"stage",name:"["+now+"] 动态风控",score:q.score,detail:s.positions.length
+   ? s.positions.map(p=>(p.side==="LONG"?"多":"空")+"仓 · ATR/结构/趋势动态调整 · 止损只收紧 · "+(p.riskReason||"等待实时风控")).join(" | ")
+   : "无持仓：下一笔交易将按当前波动率、结构位置、趋势强度与风险收益比重新计算"}
 ];
 s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  for(const p of s.positions.slice()){
@@ -126,24 +129,53 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   if(move>=r*.9){const be=p.entry+d*r*.05;if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be)}
   if(move>=r*1.4){const trail=price-d*r*.8;if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail)}
   const holdLimit=p.holdLimit||((p.score||q.score)>=85?48:(p.score||q.score)>=72?24:8)*3600000;
-  // 动态止盈止损：随实时 ATR、趋势强度、RSI 与当前盈利状态调整；止损只收紧、不向亏损方向放宽。
-  const trendInfo=q.analysis?.find(x=>x.name===activeMode+" "+p.side);
-  const volRatio=Math.max(0.0005,Math.min(0.03,(p.atr||q.at||price*.003)/Math.max(price,1)));
-  const trendFactor=q.score>=88?1.18:q.score>=76?1.05:0.9;
-  const targetDist=Math.max(price*0.0018,(p.atr||q.at||price*.003)*(q.score>=88?2.8:q.score>=76?2.3:1.8)*trendFactor);
-  const riskDist=Math.max(price*0.0015,(p.atr||q.at||price*.003)*(q.score>=88?1.35:q.score>=76?1.2:1.05));
+  // 自适应风险管理：所有距离都由当前 ATR%、趋势强度、结构位置、信号评分共同决定。
+  // 目标：顺势时给利润空间，震荡时缩短目标；止损只收紧，不扩大亏损容忍度。
+  const ev=q.evidence||{};
+  const atrNow=Math.max(q.at||p.atr||price*.003,price*.0005);
+  const atrPct=atrNow/Math.max(price,1);
+  const trendStrength=clamp((ev.trend||0)/30,0,1);
+  const momentumStrength=clamp((ev.mom||0)/25,0,1);
+  const confidence=clamp((q.score-52)/47,0,1);
+  const volatilityFactor=clamp(atrPct/.006,.65,1.65);
+  const structureBuffer=atrNow*(0.12+0.18*(1-trendStrength));
+  const structureSL=p.side==="LONG"
+    ? (Number.isFinite(ev.low)?ev.low-structureBuffer:price-atrNow*1.25)
+    : (Number.isFinite(ev.high)?ev.high+structureBuffer:price+atrNow*1.25);
+  const atrRisk=atrNow*(1.05+0.65*(1-confidence)+0.25*volatilityFactor);
+  const rawSL=p.side==="LONG"?Math.min(structureSL,price-atrRisk):Math.max(structureSL,price+atrRisk);
   const sideDir=p.side==="LONG"?1:-1;
-  const dynamicTp=p.entry+sideDir*targetDist;
-  const dynamicSl=p.entry-sideDir*riskDist;
+  const currentRisk=Math.max(Math.abs(p.entry-(p.sl||p.entry-sideDir*atrRisk)),atrNow*.35);
+  const structureTarget=p.side==="LONG"
+    ? (Number.isFinite(ev.high)?ev.high:price+atrNow*2.2)
+    : (Number.isFinite(ev.low)?ev.low:price-atrNow*2.2);
+  const trendExtension=1.4+1.5*trendStrength+1.0*confidence;
+  const atrTarget=price+sideDir*atrNow*trendExtension;
+  const rawTP=p.side==="LONG"?Math.max(structureTarget,atrTarget):Math.min(structureTarget,atrTarget);
+  const rrTarget=Math.max(1.5,1.35+confidence*.95+trendStrength*.65);
+  const rrTP=p.entry+sideDir*Math.max(Math.abs(p.entry-rawSL)*rrTarget,atrNow*1.2);
+  const candidateTP=p.side==="LONG"?Math.max(rawTP,rrTP):Math.min(rawTP,rrTP);
+
   if(p.side==="LONG"){
-   p.tp=Math.max(p.tp||dynamicTp,dynamicTp);
-   if(move<riskDist*.9)p.sl=Math.max(p.sl,dynamicSl);
+   p.tp=Math.max(p.tp||candidateTP,candidateTP);
+   // 止损只能向上收紧；若结构止损已经在盈利区，则允许锁利。
+   p.sl=Math.max(p.sl||rawSL,rawSL);
   }else{
-   p.tp=Math.min(p.tp||dynamicTp,dynamicTp);
-   if(move<riskDist*.9)p.sl=Math.min(p.sl,dynamicSl);
+   p.tp=Math.min(p.tp||candidateTP,candidateTP);
+   p.sl=Math.min(p.sl||rawSL,rawSL);
   }
-  if(move>=riskDist*.9){const be=p.entry+sideDir*riskDist*.05;if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be)}
-  if(move>=riskDist*1.4){const trailDist=Math.max(price*0.0012,(p.atr||q.at||price*.003)*0.8);const trail=price-sideDir*trailDist;if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail)}
+
+  const riskForManagement=Math.max(Math.abs(p.entry-p.sl),atrNow*.35);
+  if(move>=riskForManagement*.85){
+   const be=p.entry+sideDir*Math.max(riskForManagement*.05,atrNow*.08);
+   if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be);
+  }
+  if(move>=riskForManagement*1.35){
+   const trailDist=atrNow*(0.75+0.55*(1-trendStrength));
+   const trail=price-sideDir*trailDist;
+   if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail);
+  }
+  p.atr=atrNow;p.score=q.score;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
   const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
   const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
