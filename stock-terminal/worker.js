@@ -5,14 +5,14 @@ const H={'User-Agent':'Jiacheng-BTC-Quant-Worker/1.0','Accept':'application/json
 const r=createClient({url:REDIS_URL});r.on('error',e=>console.error('Redis',e.message));
 let state={enabled:false,equity:10000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:10000,maxdd:0,updatedAt:Date.now()};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error('Gate '+x.status);return x.json()};
-const parse=x=>Array.isArray(x)?{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]}:null;
+const parse=x=>{if(!Array.isArray(x)||x.length<6)return null;const z={t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]};return [z.t,z.v,z.c,z.h,z.l,z.o].every(Number.isFinite)?z:null};
 const ema=(a,n)=>{if(!a.length)return 0;let e=a[0],k=2/(n+1);for(let i=1;i<a.length;i++)e=a[i]*k+e*(1-k);return e};
 const rsi=(a,n=14)=>{if(a.length<n+1)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)g+=d;else l-=d}return l?100-100/(1+g/l):100};
 const atr=(c,n=14)=>{if(c.length<n+1)return 0;let s=0;for(let i=c.length-n;i<c.length;i++)s+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c));return s/n};
 const addOrder=(text,pnl)=>{state.orders.push({time:new Date().toLocaleTimeString('zh-CN'),text,pnl});state.orders=state.orders.slice(-50)};
 function signal(a,b,c){
  const ah=a.map(x=>x.c),bm=b.map(x=>x.c),cm=c.map(x=>x.c),price=cm.at(-1),h20=ema(ah,20),h50=ema(ah,50),m9=ema(bm,9),m21=ema(bm,21),e21=ema(cm,21),e55=ema(cm,55),at=atr(c),mr=rsi(bm);
- const vol=c.slice(-20).reduce((s,x)=>s+(+x.v||0),0)/Math.min(20,c.length),v5=+c.at(-1).v||0,prev=c.at(-2),prevE=ema(cm.slice(0,-1),21),atrPct=at/price*100;
+ const vol=c.slice(-20).reduce((s,x)=>s+(+x.v||0),0)/Math.min(20,c.length),v5=+c.at(-1).v||0,prev=c.at(-2),prevE=ema(cm.slice(0,-1),21),atrPct=at/price*100;if(!prev||!Number.isFinite(price)||!Number.isFinite(at))return {side:'WAIT',name:'数据不足',score:0,at:0,price,atrPct:0};
  const volOk=v5>=vol*1.03,trade=atrPct>=0.04,tl=h20>h50,ts=h20<h50,ml=m9>m21&&rsi(bm)>=50&&rsi(bm)<=72,ms=m9<m21&&mr>=28&&mr<=50,near=Math.abs(price-e21)/price<=.0035;
  const pullL=tl&&ml&&near&&price>e21&&prev.c<=prevE&&volOk&&trade,pullS=ts&&ms&&near&&price<e21&&prev.c>=prevE&&volOk&&trade;
  const brL=tl&&ml&&price>Math.max(...c.slice(-20,-1).map(x=>x.h))&&volOk&&trade,brS=ts&&ms&&price<Math.min(...c.slice(-20,-1).map(x=>x.l))&&volOk&&trade;
@@ -25,7 +25,7 @@ async function closeAll(price,reason){for(const p of state.positions){let d=p.si
 async function tick(){
  const ctl=JSON.parse(await r.get('jc:control')||'{"enabled":false}');state.enabled=!!ctl.enabled;
  const [t,c5,c15,h1]=await Promise.all([j(GATE+'/tickers?contract=BTC_USDT'),j(GATE+'/candlesticks?contract=BTC_USDT&interval=5m&limit=500'),j(GATE+'/candlesticks?contract=BTC_USDT&interval=15m&limit=500'),j(GATE+'/candlesticks?contract=BTC_USDT&interval=1h&limit=500')]);
- const price=+(t[0]?.last||0),c=c5.map(parse),b=c15.map(parse),a=h1.map(parse),s=signal(a,b,c);
+ const price=+(t[0]?.last||0),c=c5.map(parse).filter(Boolean),b=c15.map(parse).filter(Boolean),a=h1.map(parse).filter(Boolean);if(a.length<60||b.length<40||c.length<35||!Number.isFinite(price)){await persist();return}const s=signal(a,b,c);
  const cmd=JSON.parse(await r.get('jc:command')||'null');if(cmd?.type==='close_all'){await closeAll(price,'后台自动化全部平仓');await r.del('jc:command')}
  for(const p of state.positions.slice()){let d=p.side==='LONG'?1:-1;if((p.side==='LONG'&&price<=p.sl)||(p.side==='SHORT'&&price>=p.sl)||(p.side==='LONG'&&price>=p.tp)||(p.side==='SHORT'&&price<=p.tp)){let pnl=(price-p.entry)*p.qty*d;state.realized+=pnl;state.equity+=pnl;if(pnl>=0)state.wins++;else state.losses++;addOrder('后台ATR止盈/保护止损 '+p.side,pnl);state.positions=state.positions.filter(x=>x.id!==p.id)}else if((p.side==='LONG'&&s.side==='SHORT')||(p.side==='SHORT'&&s.side==='LONG')){let pnl=(price-p.entry)*p.qty*d;state.realized+=pnl;state.equity+=pnl;if(pnl>=0)state.wins++;else state.losses++;addOrder('后台策略反转平仓 '+p.side,pnl);state.positions=state.positions.filter(x=>x.id!==p.id)}}
  if(state.enabled&&s.side!=='WAIT'&&Date.now()-(state.lastEntry||0)>15000){
