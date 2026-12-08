@@ -65,13 +65,15 @@ function decide(frames,p){
  }
  modes.sort((a,b)=>b.score-a.score);
  const best=modes[0];
- const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Number(x.score.toFixed(1))})),...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
- if(!best||best.score<52||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
+ const longScore=Math.max(0,...modes.filter(x=>x.side==="LONG").map(x=>x.score));
+ const shortScore=Math.max(0,...modes.filter(x=>x.side==="SHORT").map(x=>x.score));
+ const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Number(x.score.toFixed(1))})),{type:"compare",name:"实时多空评分",score:null,detail:"LONG "+longScore.toFixed(1)+"分 · SHORT "+shortScore.toFixed(1)+"分 · 差值 "+Math.abs(longScore-shortScore).toFixed(1)},...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
+ if(!best||best.score<52||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
  const runner=modes[1],gap=best.score-runner.score;
- if(gap<2.5&&best.score<66)return{side:"WAIT",score:Number(best.score.toFixed(1)),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
+ if(gap<2.5&&best.score<66)return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
  const q=best.best;
  const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
- return{side:q.side,score:Number(best.score.toFixed(1)),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis,evidence:q,regime:best.mode};
+ return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis,evidence:q,regime:best.mode};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
@@ -189,8 +191,10 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const opposite=q.side!==p.side&&q.side!=="WAIT";
   const scoreDrop=q.score<(p.score||99)-10;
   const severeScoreDrop=q.score<(p.score||99)-15;
-  const regimeChanged=q.regime&&p.regime&&q.regime!==p.regime;
-  const strategyChanged=q.evidence?.strategy&&p.strategy&&q.evidence.strategy!==p.strategy;
+  const prevRegime=p.regime;
+  const prevStrategy=p.strategy;
+  const regimeChanged=q.regime&&prevRegime&&q.regime!==prevRegime;
+  const strategyChanged=q.evidence?.strategy&&prevStrategy&&q.evidence.strategy!==prevStrategy;
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
   const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
   if(opposite&&q.score>=72){p.reversalWatch=true;p.reversalReason="新方向评分 "+q.score+" · "+(q.evidence?.strategy||"新策略")+" · "+(q.evidence?.tf||"多周期")}
