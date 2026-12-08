@@ -1,10 +1,9 @@
 services:
   - type: web
-    name: quant-trading-gate-backend
+    name: quant-trading-dashboard
     runtime: node
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: cd backend && npm install
+    startCommand: cd backend && npm start
     healthCheckPath: /api/health
     envVars:
       - key: GATE_BASE_URL
