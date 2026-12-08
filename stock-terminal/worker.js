@@ -177,7 +177,7 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    const trail=price-sideDir*trailDist;
    if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail);
   }
-  p.atr=atrNow;p.score=q.score;p.strategy=q.evidence?.strategy||p.strategy;p.regime=q.regime||p.regime;p.timeframe=q.evidence?.tf||p.timeframe;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
+  const prevRegime=p.regime,prevStrategy=p.strategy; p.atr=atrNow;p.score=q.score;p.strategy=q.evidence?.strategy||p.strategy;p.regime=q.regime||p.regime;p.timeframe=q.evidence?.tf||p.timeframe;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
   // 持仓不是“买入后不管”：每轮重新分析，行情状态变化就重新评估持仓。
   const opposite=q.side!==p.side&&q.side!=="WAIT";
   const scoreDrop=q.score<(p.score||99)-10;
@@ -211,7 +211,7 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    const be2=p.entry+sideDir*Math.max(initialRisk*.35,atrNow*.2);
    if(p.side==="LONG")p.sl=Math.max(p.sl,be2);else p.sl=Math.min(p.sl,be2);
   }
-  const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
+  const hit=p.qty>1e-8&&((p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp)));
   const marketChangeExit=adaptiveSwitch&&!hit&&!reversal;
   if(hit||age>holdLimit||trendWeak||reversal||marketChangeExit||fastDecay||momentumFade)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓状态切换":reversal?"AI强趋势反转平仓":fastDecay?"AI信号快速衰减退出":momentumFade?"AI动量衰减退出":marketChangeExit?"AI行情变化切换":"AI趋势信号减弱")
  }
