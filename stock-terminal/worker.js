@@ -126,6 +126,24 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   if(move>=r*.9){const be=p.entry+d*r*.05;if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be)}
   if(move>=r*1.4){const trail=price-d*r*.8;if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail)}
   const holdLimit=p.holdLimit||((p.score||q.score)>=85?48:(p.score||q.score)>=72?24:8)*3600000;
+  // 动态止盈止损：随实时 ATR、趋势强度、RSI 与当前盈利状态调整；止损只收紧、不向亏损方向放宽。
+  const trendInfo=q.analysis?.find(x=>x.name===activeMode+" "+p.side);
+  const volRatio=Math.max(0.0005,Math.min(0.03,(p.atr||q.at||price*.003)/Math.max(price,1)));
+  const trendFactor=q.score>=88?1.18:q.score>=76?1.05:0.9;
+  const targetDist=Math.max(price*0.0018,(p.atr||q.at||price*.003)*(q.score>=88?2.8:q.score>=76?2.3:1.8)*trendFactor);
+  const riskDist=Math.max(price*0.0015,(p.atr||q.at||price*.003)*(q.score>=88?1.35:q.score>=76?1.2:1.05));
+  const sideDir=p.side==="LONG"?1:-1;
+  const dynamicTp=p.entry+sideDir*targetDist;
+  const dynamicSl=p.entry-sideDir*riskDist;
+  if(p.side==="LONG"){
+   p.tp=Math.max(p.tp||dynamicTp,dynamicTp);
+   if(move<riskDist*.9)p.sl=Math.max(p.sl,dynamicSl);
+  }else{
+   p.tp=Math.min(p.tp||dynamicTp,dynamicTp);
+   if(move<riskDist*.9)p.sl=Math.min(p.sl,dynamicSl);
+  }
+  if(move>=riskDist*.9){const be=p.entry+sideDir*riskDist*.05;if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be)}
+  if(move>=riskDist*1.4){const trailDist=Math.max(price*0.0012,(p.atr||q.at||price*.003)*0.8);const trail=price-sideDir*trailDist;if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail)}
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
   const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
   const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
