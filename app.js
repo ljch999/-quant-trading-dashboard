@@ -71,9 +71,7 @@ function connect(){
           high:+x.high_24h||0,low:+x.low_24h||0
         });
       }
-      // Gate 每次推送都立即更新价格，避免整页重绘造成延迟
-      const mm=mkt[selected]||{};
-      if($('#heroPrice'))$('#heroPrice').textContent='
+      render();
     }catch(err){console.warn('ticker',err)}
   };
   ticker.onerror=()=>$('#status').textContent='● LIVE RECONNECTING';
