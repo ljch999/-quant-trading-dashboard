@@ -13,8 +13,8 @@ function strategy(){
   if(a.length<60||b.length<40||c.length<35){$('signal').textContent='WAIT';$('score').textContent='等待多周期数据';lastScore=0;lastSignal='WAIT';return null}
   let ah=closes(a),bm=closes(b),cm=closes(c),price=cm.at(-1);
   let h20=ema(ah,20),h50=ema(ah,50),m9=ema(bm,9),m21=ema(bm,21),mm=macd(bm),mr=rsi(bm);
-  let e21=ema(cm,21),e55=ema(cm,55),at=atr(c),vol=sma(c.map(x=>+x.v||0),20),v5=+cm.at(-1).v||0;
-  let prev=cm.at(-2), prevE=ema(cm.slice(0,-1),21), atrPct=at/price*100;
+  let e21=ema(cm,21),e55=ema(cm,55),at=atr(c),vol=sma(c.map(x=>+x.v||0),20),v5=+c.at(-1).v||0;
+  let prev=cm.at(-2), prevE=ema(cm.slice(0,-1),21), atrPct=at/price*100;if(!Number.isFinite(price)||!Number.isFinite(prev)||!Number.isFinite(at))return null;
   let near=Math.abs(price-e21)/price<=0.0035, reclaimL=price>e21&&prev<=prevE, reclaimS=price<e21&&prev>=prevE;
   let volumeOk=v5>=vol*1.03, volatility=atrPct>=0.04;
   let trendL=h20>h50,trendS=h20<h50,momL=m9>m21&&mm>0&&mr>=50&&mr<=72,momS=m9<m21&&mm<0&&mr>=28&&mr<=50;
