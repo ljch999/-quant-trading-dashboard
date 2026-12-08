@@ -90,27 +90,67 @@ function backtest(){let a=bars[$('#tradeSymbol').value]||[];if(a.length<30)retur
 function scan(){let out=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return[p[0],q[0]]});$('#scanList').innerHTML=out.map((x,i)=>'<div class="scan-row"><span>#'+(i+1)+'</span><b>'+x[0]+'</b><em class="'+(x[1]==='LONG'?'up':x[1]==='SHORT'?'down':'')+'">'+x[1]+'</em><strong>LIVE</strong></div>').join('')}
 async function aiTick(){if($('#aiToggle')?.dataset.on!=='1')return;try{let market=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return{symbol:p[1],price:price(p[1]),change24h:mkt[p[1]]?.change||0,signal:q[0],rsi:rsi((bars[p[1]]||[]).map(x=>x.c))}});let r=await fetch(API+'/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,positions:sim.positions,mode:$('#aiMode').value,risk:+$('#aiRisk').value||1,daily:+$('#aiDaily').value||3})}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'AI失败');let d=j.decision||{};$('#aiDecision').textContent=d.action||'WAIT';$('#aiReason').textContent=d.reason||'分析完成';$('#aiSymbol').textContent=d.symbol||'--';$('#aiScore').textContent='置信度 '+(d.confidence||0)+'% · '+(d.leverage||1)+'x';$('#aiExec').textContent='LLM · SIM ONLY · RUNNING'}catch(e){$('#aiReason').textContent='AI连接失败：'+e.message}}
 function setup(){let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});on('openTrade',openTrade);on('refresh',load);on('runBacktest',backtest);on('scanNow',scan);if($('#tf'))$('#tf').onchange=load;if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active')});on('aiToggle',()=>{let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';if(!on)aiTick()});setInterval(checkStops,1000);setInterval(aiTick,5000);load()}
-setup();
 let vipMode=localStorage.getItem('jiachengPlan')==='vip';
+const VIP_FEATURES=['backtest','risk','scanner','ai'];
 function updatePlanUI(){
  const badge=$('#planBadge'),title=$('#planTitle'),desc=$('#planDesc'),toggle=$('#planToggle'),up=$('#upgradeBtn');
  if(!badge)return;
- badge.textContent=vipMode?'VIP版':'免费版'; badge.className='plan-badge '+(vipMode?'vip':'free');
+ badge.textContent=vipMode?'VIP版':'免费版';
+ badge.className='plan-badge '+(vipMode?'vip':'free');
  title.textContent=vipMode?'VIP版':'免费版';
- desc.textContent=vipMode?'AI全自动 · 高级策略 · 回测 · 风控 · 扫描':'基础行情 · K线 · 模拟交易';
- toggle.textContent=vipMode?'切换免费版':'切换VIP';
+ desc.textContent=vipMode?'AI全自动 · 高级策略 · 回测 · 风控 · 扫描':'基础行情 · K线 · 模拟交易 · 基础信号';
+ toggle.textContent=vipMode?'切换免费版':'开通VIP';
  up.textContent=vipMode?'当前已是VIP':'开通VIP';
  document.body.classList.toggle('vip-mode',vipMode);
+ document.querySelectorAll('.qtab[data-vip]').forEach(b=>{
+   b.classList.toggle('vip-locked',!vipMode);
+   b.title=vipMode?'':'VIP专属功能';
+   b.innerHTML=b.dataset.vip==='1'&&!vipMode?'🔒 '+b.dataset.label:b.dataset.label;
+ });
+ if(!vipMode){
+   $('#aiToggle')?.setAttribute('disabled','disabled');
+   if($('#aiReason'))$('#aiReason').textContent='VIP专属：开通VIP后使用';
+ }
 }
-function setPlan(v){if(v&&!vipMode){let p=prompt('请输入VIP解锁密码');if(p!=='88888'){alert('VIP密码错误');return}}vipMode=v;localStorage.setItem('jiachengPlan',v?'vip':'free');updatePlanUI();
- if(!v){$('#aiToggle')?.setAttribute('disabled','disabled');$('#aiReason')&&( $('#aiReason').textContent='VIP功能：请切换VIP版');}
- else $('#aiToggle')?.removeAttribute('disabled');
+function requireVIP(feature){
+ if(vipMode)return true;
+ const p=prompt('该功能为VIP专属，请输入VIP解锁密码');
+ if(p==='88888'){setPlan(true);return true}
+ if(p!==null)alert('VIP密码错误');
+ return false;
 }
-const oldSetup=setup;
-setup=function(){
- oldSetup();
+function setPlan(v){
+ if(v&&!vipMode){
+   const p=prompt('请输入VIP解锁密码');
+   if(p!=='88888'){if(p!==null)alert('VIP密码错误');return}
+ }
+ vipMode=v;
+ localStorage.setItem('jiachengPlan',v?'vip':'free');
  updatePlanUI();
- $('#planToggle')?.addEventListener('click',()=>setPlan(!vipMode));
- $('#upgradeBtn')?.addEventListener('click',()=>setPlan(true));
- if(!vipMode){$('#aiToggle')?.setAttribute('disabled','disabled');}
-};
+ if(v) document.querySelector('.qtab[data-tab="signals"]')?.click();
+}
+function setup(){
+ let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};
+ on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});
+ on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});
+ on('openTrade',openTrade);on('refresh',load);on('runBacktest',()=>{if(requireVIP('backtest'))backtest()});on('scanNow',()=>{if(requireVIP('scanner'))scan()});
+ if($('#tf'))$('#tf').onchange=load;
+ if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);
+ document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{
+   if(b.dataset.vip==='1'&&!requireVIP(b.dataset.tab))return;
+   document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));
+   document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));
+   b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active');
+ });
+ on('aiToggle',()=>{
+   if(!requireVIP('ai'))return;
+   let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';
+   if(!on)aiTick();
+ });
+ on('planToggle',()=>setPlan(!vipMode));
+ on('upgradeBtn',()=>setPlan(true));
+ setInterval(checkStops,1000);setInterval(aiTick,5000);
+ updatePlanUI();
+ load();
+}
+setup();
