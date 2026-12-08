@@ -1,5 +1,5 @@
 const{createClient}=require("redis");const R=process.env.REDIS_URL,G="https://api.gateio.ws/api/v4/futures/usdt";const r=createClient({url:R});r.on("error",e=>console.error(e.message));
-let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:0};
+let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0};
 const H={"User-Agent":"Jiacheng-AI-Master/4.0","Accept":"application/json"};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate "+x.status);return x.json()};const safe=async u=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000);try{const x=await fetch(u,{headers:H,signal:ctl.signal});if(!x.ok)throw Error("Gate "+x.status);return await x.json()}catch(e){console.error("Market data:",e.name==="AbortError"?"timeout":e.message);return[]}finally{clearTimeout(tm)}};
 const P=x=>Array.isArray(x)&&x.length>=6?{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]}:x&&typeof x==="object"&&x.t!=null?{t:+x.t,v:+x.v||0,c:+x.c,h:+x.h,l:+x.l,o:+x.o}:null;
@@ -21,7 +21,7 @@ function decide(frames,p){
   info[tf]={e20,e50,rsi,atr,bull:e20>e50,bear:e20<e50,above:p>e20,below:p<e20,volume:volNow>=avgV*1.02,breakUp:p>high,breakDn:p<low,trend,mom,vol};
   const z=info[tf];
   const trendLong=z.bull&&z.above?55+trend+mom+vol:0,trendShort=z.bear&&z.below?55+trend+mom+vol:0;
-  const breakoutLong=z.bull&&z.breakUp&&z.volume?72+trend+mom+vol:0,breakoutShort=z.bear&&z.breakDn&&z.volume?72+trend+mom+vol:0;
+  const breakoutLong=z.bull&&z.breakUp&&z.volume&&close>high?72+trend+mom+vol:0,breakoutShort=z.bear&&z.breakDn&&z.volume&&close<low?72+trend+mom+vol:0;
   const momentumLong=z.rsi>55&&z.rsi<72&&close>prev?48+mom+vol:0,momentumShort=z.rsi<45&&z.rsi>28&&close<prev?48+mom+vol:0;
   const meanLong=z.rsi<32&&close>prev?45+(32-z.rsi)*1.2:0,meanShort=z.rsi>68&&close<prev?45+(z.rsi-68)*1.2:0;
   for(const q of [["LONG","趋势跟随",trendLong],["SHORT","趋势跟随",trendShort],["LONG","突破",breakoutLong],["SHORT","突破",breakoutShort],["LONG","动量",momentumLong],["SHORT","动量",momentumShort],["LONG","均值回归",meanLong],["SHORT","均值回归",meanShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr});
@@ -69,7 +69,7 @@ function decide(frames,p){
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 const FEE=.0005,SLIP=.00015;
-function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id)}
+function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side}
 async function tick(){
  let ctl=JSON.parse(await r.get("jc:control")||'{"enabled":false,"amount":0}');
  if(ctl.resetAt&&ctl.resetAt>(s.lastResetAt||0)){s=resetState();s.lastResetAt=ctl.resetAt;await save();return}
@@ -95,13 +95,13 @@ async function tick(){
   const same=s.positions.filter(p=>p.side===q.side), maxPositions=5, existing=same.length;
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*1.001:price<=avg*0.999);
-  const addAllowed=!same.length||(q.score>=72&&favorable&&existing<maxPositions);
+  const sameSideCooldown=s.lastExitSide===q.side&&Date.now()-s.lastExit<30000;\n  const addAllowed=!same.length||(q.score>=72&&favorable&&existing<maxPositions);
   if(addAllowed){
    const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
    const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005);
    const totalRiskUsed=s.positions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0),cap=Math.max(50,s.equity)*riskPct;
-   const riskBudget=Math.max(cap*.35,cap-totalRiskUsed*.25),qty=Math.max(.00001,Math.min(riskBudget/risk,(s.equity*.2*lev)/price)),margin=qty*price/lev,entryFee=qty*price*FEE;
-   if(margin<=s.allocated*.2&&entryFee<=s.balance*.02){s.allocated-=margin;s.balance-=entryFee;const tpMult=q.score>=88?2.8:q.score>=76?2.4:1.9;let sl=q.side==="LONG"?price-risk:price+risk,tp=q.side==="LONG"?price+q.at*tpMult:price-q.at*tpMult;s.positions.push({id:Date.now()+Math.random(),side:q.side,entry:price,qty,lev,margin,sl,tp,atr:q.at,score:q.score,openedAt:Date.now(),holdLimit:(q.score>=88?48:q.score>=76?24:8)*3600000,unrealized:0,build:existing+1});add((existing?"AI顺势加仓":"AI自动建仓")+" "+(q.side==="LONG"?"多":"空")+" · 第"+(existing+1)+"层 · "+lev+"x · "+q.score+"分 · 模拟成本 "+entryFee.toFixed(2));s.lastEntry=Date.now()}
+   const riskBudget=Math.max(cap*.35,cap-totalRiskUsed*.25),potentialReward=q.at*(q.score>=88?2.8:q.score>=76?2.4:1.9),rr=potentialReward/Math.max(risk,1),qty=Math.max(.00001,Math.min(riskBudget/risk,(s.equity*.2*lev)/price)),margin=qty*price/lev,entryFee=qty*price*FEE;
+   if(rr>=1.5&&margin<=s.allocated*.2&&entryFee<=s.balance*.02){const fill= q.side==="LONG"?price*(1+SLIP):price*(1-SLIP); s.allocated-=margin;s.balance-=entryFee;const tpMult=q.score>=88?2.8:q.score>=76?2.4:1.9;let sl=q.side==="LONG"?fill-risk:fill+risk,tp=q.side==="LONG"?fill+q.at*tpMult:fill-q.at*tpMult;s.positions.push({id:Date.now()+Math.random(),side:q.side,entry:fill,qty,lev,margin,sl,tp,atr:q.at,score:q.score,openedAt:Date.now(),holdLimit:(q.score>=88?48:q.score>=76?24:8)*3600000,unrealized:0,build:existing+1});add((existing?"AI顺势加仓":"AI自动建仓")+" "+(q.side==="LONG"?"多":"空")+" · 第"+(existing+1)+"层 · "+lev+"x · "+q.score+"分 · RR "+rr.toFixed(1)+" · 模拟成本 "+entryFee.toFixed(2));s.lastEntry=Date.now()}
   }
  }
  s.equity=s.balance+s.allocated+s.positions.reduce((x,p)=>x+(p.unrealized||0),0);s.peak=Math.max(s.peak,s.equity);s.maxdd=Math.max(s.maxdd,(s.peak-s.equity)/Math.max(1,s.peak)*100);await save()
