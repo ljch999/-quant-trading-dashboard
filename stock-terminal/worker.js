@@ -78,7 +78,32 @@ async function tick(){
  s.enabled=!!ctl.enabled;
  let[t,c5,c15,c30,h1,h4,d1]=await Promise.all([safe(G+"/tickers?contract=BTC_USDT"),safe(G+"/candlesticks?contract=BTC_USDT&interval=5m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=15m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=30m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=1h&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=4h&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=1d&limit=120")]),price=+(t[0]?.last||0);s.lastPrice=price;if(!price){s.analysis=[{name:"实时行情",score:null,detail:"等待 Gate 行情数据"}];await save();return;}
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),a=h1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h4c=h4.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),d1c=d1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(a.length<60||b.length<40||c.length<35||h4c.length<30||d1c.length<30){s.analysis=[{name:"实时行情",score:null,detail:"正在等待足够的多周期K线数据"},{name:"数据进度",score:null,detail:"5m "+c.length+" · 15m "+b.length+" · 30m "+m.length+" · 1h "+a.length+" · 4h "+h4c.length+" · 1D "+d1c.length},{name:"连接状态",score:null,detail:"单周期请求超时不会再卡死，系统会继续重试"}];s.decision="WAIT";s.decisionText="正在收集多周期行情数据";await save();return}
- let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);// 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。\ns.decision=q.side;const active=s.positions[0];if(active){const same=q.side===active.side;const mode=active.holdLimit>=48*3600000?"长线":active.holdLimit>=24*3600000?"中线":"短线";s.decisionText=same?"AI决策：继续持有 · "+(active.side==="LONG"?"做多":"做空")+" · "+mode+" · "+active.score+"分 · 持续监控止盈/止损"+(q.side===active.side?" · "+(q.best?.strategy||"策略持续评估"):""):"AI决策：评估平仓/反转 · 当前仓位 "+(active.side==="LONG"?"做多":"做空")+" · 新信号 "+q.side+" · "+q.score+"分";}else{s.decisionText="AI决策："+q.text;}s.analysis=[{type:"stage",name:"实时行情",score:null,detail:"BTC/USDT 6周期数据已更新"},{type:"stage",name:"市场状态",score:null,detail:"趋势 · 动量 · 波动 · 成交量 · 突破"},{type:"stage",name:"风格比较",score:null,detail:"短线 / 中线 / 长线动态评分"},{type:"stage",name:"当前选择",score:q.score,detail:s.decisionText},...(q.analysis||[])].slice(0,16);
+ let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);// 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。\ns.decision=q.side;
+const active=s.positions[0];
+const modeName=q.text.match(/短线|中线|长线/)?.[0]||"多周期";
+const strategyName=q.text.match(/趋势跟随|突破|动量|均值回归/)?.[0]||"自适应多策略";
+if(active){
+ const same=q.side===active.side;
+ const activeMode=active.holdLimit>=48*3600000?"长线":active.holdLimit>=24*3600000?"中线":"短线";
+ const sideName=active.side==="LONG"?"做多":"做空";
+ const floating=+active.unrealized||0;
+ const pnlText=(floating>=0?"+":"")+floating.toFixed(2)+"U";
+ if(q.side==="WAIT"){
+  s.decisionText="AI决策：继续持有 · "+sideName+" · "+activeMode+" · "+active.score+"分 · 当前浮盈 "+pnlText+" · 等待更明确的新信号";
+ }else if(same){
+  const canAdd=q.score>=72&&active.build<5;
+  s.decisionText=canAdd
+   ?"AI决策：继续持有并评估加仓 · "+sideName+" · "+activeMode+" · "+q.score+"分 · "+strategyName+" · 浮盈 "+pnlText
+   :"AI决策：继续持有 · "+sideName+" · "+activeMode+" · "+q.score+"分 · "+strategyName+" · 持续监控止盈/止损";
+ }else{
+  s.decisionText="AI决策：准备平仓/反转 · 当前 "+sideName+" → 新信号 "+(q.side==="LONG"?"做多":"做空")+" · "+modeName+" · "+q.score+"分 · "+strategyName+" · 等待反转确认";
+ }
+}else{
+ s.decisionText=q.side==="WAIT"
+  ?"AI决策：等待 · "+q.text
+  :"AI决策：准备"+(q.side==="LONG"?"做多":"做空")+" · "+modeName+" · "+q.text+" · "+q.score+"分";
+}
+s.analysis=[{type:"stage",name:"实时行情",score:null,detail:"BTC/USDT 6周期数据已更新"},{type:"stage",name:"市场状态",score:null,detail:"趋势 · 动量 · 波动 · 成交量 · 突破"},{type:"stage",name:"风格比较",score:null,detail:"短线 / 中线 / 长线动态评分"},{type:"stage",name:"当前选择",score:q.score,detail:s.decisionText},...(q.analysis||[])].slice(0,16);
  for(const p of s.positions.slice()){
   let d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;
   const age=Date.now()-(p.openedAt||Date.now()), r=Math.max(p.atr||0,Math.abs(p.entry-p.sl)/1.2), move=(price-p.entry)*d;
@@ -90,8 +115,7 @@ async function tick(){
   const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
   if(hit||age>holdLimit||trendWeak)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓时间到期":"AI趋势失效平仓")
  }
- const drawdown=(s.peak-s.equity)/Math.max(1,s.peak),riskPause=false;
- if(s.enabled&&q.side!=="WAIT"&&!riskPause&&Date.now()-s.lastEntry>15000&&s.allocated>0){
+ if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
   const same=s.positions.filter(p=>p.side===q.side), maxPositions=5, existing=same.length;
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*1.001:price<=avg*0.999);
