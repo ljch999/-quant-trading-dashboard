@@ -234,7 +234,7 @@ $('#reset').onclick=()=>{
 };
 window.addEventListener('resize',()=>{if($('#stats').children.length)backtest();});
 loadMarkets();loadBackendStatus();backtest();
-setInterval(loadMarkets,10000);
+setInterval(loadMarkets,1000);
 setInterval(loadBackendStatus,30000);
 setInterval(()=>{if(LIVE_STATUS)loadPrivateAccount();},15000);
 setInterval(()=>{renderAccount();checkPaperRisk();},2000);
