@@ -1,5 +1,5 @@
 const{createClient}=require("redis");const R=process.env.REDIS_URL,G="https://api.gateio.ws/api/v4/futures/usdt";const r=createClient({url:R});r.on("error",e=>console.error(e.message));
-let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",lastEntry:0,lastResetAt:0};
+let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:0};
 const H={"User-Agent":"Jiacheng-AI-Master/4.0","Accept":"application/json"};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate "+x.status);return x.json()};
 const P=x=>Array.isArray(x)&&x.length>=6?{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]}:null;
@@ -39,14 +39,15 @@ function decide(frames,p){
  }
  modes.sort((a,b)=>b.score-a.score);
  const best=modes[0];
- if(!best||best.score<52||!best.best)return{side:"WAIT",score:Math.round(best?.score||0),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会"};
+ const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Math.round(x.score)})),...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Math.round(z.trend+z.mom+z.vol),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
+ if(!best||best.score<52||!best.best)return{side:"WAIT",score:Math.round(best?.score||0),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
  const runner=modes[1],gap=best.score-runner.score;
- if(gap<2.5&&best.score<66)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会"};
+ if(gap<2.5&&best.score<66)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
  const q=best.best;
  const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
- return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分"};
+ return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis};
 }
-function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",lastEntry:0,lastResetAt:Date.now()}};
+function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 function close(p,price,reason){let d=p.side==="LONG"?1:-1,u=(price-p.entry)*p.qty*d;s.realized+=u;s.balance+=p.margin+u;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;add(reason+" "+p.side,u);s.positions=s.positions.filter(x=>x.id!==p.id)}
 async function tick(){
@@ -57,7 +58,7 @@ async function tick(){
  s.enabled=!!ctl.enabled;
  let[t,c5,c15,c30,h1,h4,d1]=await Promise.all([j(G+"/tickers?contract=BTC_USDT"),j(G+"/candlesticks?contract=BTC_USDT&interval=5m&limit=120"),j(G+"/candlesticks?contract=BTC_USDT&interval=15m&limit=120"),j(G+"/candlesticks?contract=BTC_USDT&interval=30m&limit=120"),j(G+"/candlesticks?contract=BTC_USDT&interval=1h&limit=120"),j(G+"/candlesticks?contract=BTC_USDT&interval=4h&limit=120"),j(G+"/candlesticks?contract=BTC_USDT&interval=1d&limit=120")]),price=+(t[0]?.last||0);s.lastPrice=price;if(!price)return;
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),a=h1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h4c=h4.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),d1c=d1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(a.length<60||b.length<40||c.length<35||h4c.length<30||d1c.length<30){await save();return}
- let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);s.decision=q.side;s.decisionText=q.text;
+ let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);s.decision=q.side;s.decisionText=q.text;s.analysis=[{type:"stage",name:"实时行情",score:null,detail:"BTC/USDT 6周期数据已更新"},{type:"stage",name:"市场状态",score:null,detail:"趋势 · 动量 · 波动 · 成交量 · 突破"},{type:"stage",name:"风格比较",score:null,detail:"短线 / 中线 / 长线动态评分"},{type:"stage",name:"当前选择",score:q.score,detail:q.text},...(q.analysis||[])].slice(0,16);
  for(const p of s.positions.slice()){let d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;if((p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp))||((p.side==="LONG"&&q.side==="SHORT")||(p.side==="SHORT"&&q.side==="LONG")))close(p,price,q.side!==p.side&&q.side!=="WAIT"?"AI反转平仓":"AI止盈/止损")}
  if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
   let lev=q.score>=92?10:q.score>=80?7:5,risk=Math.max(q.at*1.2,price*.0025),riskPct=q.score>=92?.01:q.score>=80?.0075:.005,cap=Math.max(50,s.equity)*riskPct,qty=Math.max(.00001,Math.min(cap/risk,(s.equity*.2*lev)/price)),margin=qty*price/lev;
