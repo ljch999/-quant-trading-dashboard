@@ -65,3 +65,75 @@ main{display:block;width:100%;min-height:auto;padding:8px}
 
 .plan-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0b1418;border:1px solid #28463e;border-radius:5px;padding:10px 12px;margin-bottom:8px}.plan-banner b{display:block;font-size:13px}.plan-banner span{display:block;color:#718096;font-size:9px;margin-top:3px}.plan-banner button{font-weight:800;border-color:#25d3a0;color:#25d3a0}.plan-badge{display:inline-block!important;padding:4px 7px;border-radius:4px;font-weight:800}.plan-badge.free{border:1px solid #405064;color:#9aa8b8}.plan-badge.vip{border:1px solid #caa8ff;color:#caa8ff;background:#21172d}.plan-toggle{padding:5px 8px!important;font-size:9px}.vip-mode .plan-banner{border-color:#594272;background:#15101d}.vip-mode .ai-tab{border-color:#caa8ff}.ai-box button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:520px){.plan-banner{padding:9px}.plan-banner span{font-size:8px}}
+
+
+/* JC PRO GLASS TERMINAL — premium visual upgrade */
+:root{
+  --bg:#05080d;--panel:#0a1018;--panel2:#0d151f;--line:#1b2938;
+  --text:#edf4fb;--muted:#64758a;--green:#25d3a0;--red:#f05a68;--violet:#b98cff;
+}
+body{
+  background:
+    radial-gradient(circle at 15% -10%,rgba(37,211,160,.08),transparent 30%),
+    radial-gradient(circle at 90% 0%,rgba(125,92,255,.08),transparent 25%),
+    #05080d;
+  color:var(--text);
+}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.014) 1px,transparent 1px);background-size:32px 32px;mask-image:linear-gradient(to bottom,black,transparent 85%);z-index:-1}
+header.topbar{
+  background:rgba(7,11,17,.88);backdrop-filter:blur(14px);
+  border-bottom:1px solid #203041;box-shadow:0 8px 30px rgba(0,0,0,.25)
+}
+.logo{background:linear-gradient(145deg,#142d2b,#101a25);border:1px solid #28594f;box-shadow:inset 0 0 18px rgba(37,211,160,.12),0 0 18px rgba(37,211,160,.08)}
+.brand b{letter-spacing:.3px}
+.status{font-weight:800;text-shadow:0 0 12px rgba(37,211,160,.35)}
+.content{padding:16px}
+.plan-banner,.market-strip,.panel,.charts-panel,.order-panel,.quant,.positions-panel{
+  background:linear-gradient(145deg,rgba(13,21,31,.96),rgba(7,12,18,.96));
+  border-color:#203143;box-shadow:0 10px 30px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.025)
+}
+.plan-banner{
+  border-color:#355b50;box-shadow:0 0 28px rgba(37,211,160,.05),inset 0 1px 0 rgba(255,255,255,.03)
+}
+.vip-mode .plan-banner{
+  border-color:#644a8d;box-shadow:0 0 30px rgba(185,140,255,.09),inset 0 1px 0 rgba(255,255,255,.04)
+}
+.plan-badge.vip{box-shadow:0 0 14px rgba(185,140,255,.14)}
+.stats div{
+  background:linear-gradient(145deg,#0d1620,#090f16);border-color:#1d2c3d;border-radius:5px
+}
+.stats b{font-variant-numeric:tabular-nums}
+.market-strip{padding:9px 11px}
+.strip-stats div,.market-mini span,.coin,.account-stats div,.position,.order,.signal-box,.ai-switch,.ai-status>div,.bt-stats div,.scan-row{
+  background:linear-gradient(145deg,#0e1721,#0a1119);border-color:#1d2b3b
+}
+.market-grid{gap:6px}
+.coin{
+  position:relative;overflow:hidden;border-radius:6px;
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease
+}
+.coin:before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(37,211,160,.5),transparent);opacity:0}
+.coin:hover{transform:translateY(-1px);border-color:#31536a;box-shadow:0 8px 22px rgba(0,0,0,.22)}
+.coin:hover:before,.coin.selected:before{opacity:1}
+.coin.selected{border-color:#367b6c;box-shadow:0 0 0 1px rgba(37,211,160,.08),0 12px 30px rgba(0,0,0,.3)}
+.coin.selected .right b{ text-shadow:0 0 18px rgba(237,244,251,.12)}
+.market-toolbar{background:rgba(9,15,22,.8);border-color:#1e3041;border-radius:5px}
+select,button,input{border-color:#27384a;box-shadow:inset 0 1px 0 rgba(255,255,255,.025)}
+select:focus,input:focus{outline:none;border-color:#397d6d;box-shadow:0 0 0 2px rgba(37,211,160,.08)}
+button{transition:.15s ease}
+button:hover{transform:translateY(-1px);box-shadow:0 5px 16px rgba(0,0,0,.2)}
+.open-trade{box-shadow:0 0 22px rgba(37,211,160,.08)}
+.ai-switch{background:linear-gradient(145deg,#151022,#0c1119);border-color:#3a2b54}
+.ai-on{box-shadow:0 0 20px rgba(37,211,160,.08)}
+.panelhead b,.subhead{letter-spacing:.3px}
+.eyebrow{color:#71839a}
+.hero-price strong{letter-spacing:-.7px;text-shadow:0 0 24px rgba(255,255,255,.08)}
+.trade-panel,.quant-panel{position:relative}
+.trade-panel:after,.quant-panel:after{content:"";position:absolute;left:10px;right:10px;top:0;height:1px;background:linear-gradient(90deg,transparent,#29475c,transparent)}
+footer{opacity:.75}
+@media(max-width:520px){
+  .content{padding:8px}
+  .panel{border-radius:6px}
+  .coin{border-radius:5px}
+  .plan-banner{border-radius:6px}
+}
