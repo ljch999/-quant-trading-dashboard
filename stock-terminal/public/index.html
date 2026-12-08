@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>佳成 BTC 趋势回踩量化</title><link rel="stylesheet" href="/style.css"></head>
 <body>
-<header class="top"><div class="brand">佳成量化</div><div class="title"><b>BTCUSDT</b><span>永续</span><em id="change">--</em></div><div class="live"><i></i>Gate实时</div><button id="pause">策略运行</button></header>
+<header class="top"><div class="brand">佳成量化</div><div class="title"><b>BTCUSDT</b><span>永续</span><em id="change">--</em></div><div class="live"><i></i>Gate实时</div><button id="pause">策略运行</button><button id="autoRun">自动化交易：关闭</button></header>
 <div class="pricebar"><strong id="price">--</strong><span id="mark">标记 --</span><span id="status">连接中</span></div>
 <nav class="times" id="intervals"><button data-i="1m">1分</button><button data-i="5m" class="on">5分</button><button data-i="15m">15分</button><button data-i="30m">30分</button><button data-i="1h">1时</button><button data-i="4h">4时</button><button data-i="8h">8时</button><button data-i="1d">1日</button></nav>
 <main>
 <section class="chart card"><div class="charthead"><b>BTC/USDT 永续</b><span id="chartInfo">--</span></div><canvas id="chart"></canvas></section>
 <section class="quant card">
-<div class="strategy-title"><div><small>唯一策略</small><h2>BTC 趋势回踩增强版</h2><p>1H趋势 → 15M动量 → 5M回踩/突破确认 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
+<div class="strategy-title"><div class="auto-trade"><b id="autoState">自动化交易已关闭</b><span id="autoDetail">开启后策略自主决定开仓、平仓、止损、止盈，可同时持有多空多个模拟仓位。</span></div></div><div class="strategy-title"><div><small>唯一策略</small><h2>BTC 趋势回踩增强版</h2><p>1H趋势 → 15M动量 → 5M回踩/突破确认 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
 <div class="strategy-grid">
 <div><b>① 1H趋势</b><span id="s1">等待数据</span></div>
 <div><b>② 15M确认</b><span id="s2">等待数据</span></div>
@@ -15,10 +15,10 @@
 <div><b>④ ATR风控</b><span id="s4">等待数据</span></div>
 </div>
 <div class="qrule">做多：1H EMA20&gt;EMA50 + 15M EMA9&gt;EMA21/MACD/RSI确认 + 5M EMA21回踩收回并放量；做空完全反向。止损=1.2×ATR，TP1=1.5×ATR，TP2=2.2×ATR，盈利达到1R后保护成本。</div>
-<div class="trade">
+<div class="trade"><div class="auto-control"><b id="runState">手动模式</b><span id="runDetail">开启自动化后无需手动下单</span></div>
 <div class="lev"><span>模拟杠杆</span><div id="levs"><button data-l="1">1x</button><button data-l="5">5x</button><button data-l="10" class="active">10x</button><button data-l="20">20x</button><button data-l="50">50x</button><button data-l="100">100x</button></div></div>
 <div class="margin"><span>每次保证金</span><input id="margin" type="number" min="1" value="100"><b>USDT</b></div>
-<label class="auto"><input id="auto" type="checkbox" checked> 信号确认后自动模拟开仓</label>
+<label class="auto"><input id="auto" type="checkbox" checked> 允许策略自动开仓</label>
 <div class="actions"><button id="close">全部模拟平仓</button></div>
 <div id="position" class="position">空仓 · 等待唯一策略信号</div>
 </div>
