@@ -19,7 +19,7 @@ async function discoverPairs(){
     const contracts=await gate(FUTURES+'/contracts');
     const live=contracts.filter(x=>x.in_delisting===false && x.name && x.name.endsWith('_USDT'));
     const ranked=live.sort((a,b)=>(Number(b.volume_24h_quote)||0)-(Number(a.volume_24h_quote)||0)).slice(0,60);
-    if(ranked.length>=15) pairs=ranked.map(x=>[x.name.replace('_','/'),x.name]);
+    if(ranked.length>=15){ pairs=ranked.map(x=>[x.name.replace('_','/'),x.name]); const sel=$('#symbol'); if(sel){ sel.innerHTML=pairs.slice(0,60).map(x=>'<option>'+x[0]+'</option>').join(''); } }
   }catch{}
 }
 function connectMarketWs(){
@@ -126,6 +126,33 @@ async function loadMarkets(){
   }catch(e){
     status.textContent='Gate 行情连接失败，请检查网络/CORS';
   }
+}
+async function scanQuant(){
+  const candidates=Object.values(marketData).filter(x=>x.last).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change)).slice(0,12);
+  const results=[];
+  for(const m of candidates){
+    try{
+      const data=await gate(FUTURES+'/candlesticks?contract='+m.symbol+'&interval=1h&limit=120');
+      const cs=data.map(x=>({t:+x.t,close:+x.c})).sort((a,b)=>a.t-b.t);
+      const closes=cs.map(x=>x.close); if(closes.length<60) continue;
+      const fast=ema(closes,12),slow=ema(closes,26),rs=rsi(closes,14);
+      const macd=fast.at(-1)-slow.at(-1), macdPrev=fast.at(-2)-slow.at(-2);
+      const ret24=(closes.at(-1)/closes.at(-25)-1)*100;
+      let score=0;
+      score+=(fast.at(-1)>slow.at(-1)?2:-2);
+      score+=(rs.at(-1)>50?1:rs.at(-1)<50?-1:0);
+      score+=(macd>0?1:-1); score+=(macd>macdPrev?1:-1);
+      score+=(ret24>0?1:-1);
+      score+=(Number(m.funding)>0.0005?-0.5:Number(m.funding)<-0.0005?0.5:0);
+      const side=score>=3?'LONG':score<=-3?'SHORT':'WAIT';
+      results.push({...m,score,side,rsi:rs.at(-1),momentum:ret24,macd});
+    }catch{}
+  }
+  results.sort((a,b)=>Math.abs(b.score)-Math.abs(a.score));
+  const longs=results.filter(x=>x.side==='LONG').length, shorts=results.filter(x=>x.side==='SHORT').length;
+  $('#scanCount').textContent=results.length;$('#longCount').textContent=longs;$('#shortCount').textContent=shorts;$('#scanTime').textContent=new Date().toLocaleTimeString();
+  $('#signals').innerHTML=results.map(x=>'<div class="signal '+(x.side==='LONG'?'long':x.side==='SHORT'?'short':'neutral')+'"><strong>'+x.name+'</strong><span class="score">'+(x.side==='LONG'?'做多':x.side==='SHORT'?'做空':'观望')+' · '+x.score.toFixed(1)+'</span><small>RSI '+x.rsi.toFixed(1)+' · 动量 '+x.momentum.toFixed(2)+'%</small><small>资金费 '+(x.funding*100).toFixed(4)+'%</small></div>').join('')||'<div class="muted">暂无信号</div>';
+  return results;
 }
 function ema(values,n){
   const k=2/(n+1),out=[values[0]];
@@ -271,7 +298,7 @@ $('#reset').onclick=()=>{
   balance=1000;paperPositions=[];savePaper();$('#orders').innerHTML='';renderAccount();
 };
 window.addEventListener('resize',()=>{if($('#stats').children.length)backtest();});
-discoverPairs().then(()=>{loadMarkets();connectMarketWs();});loadBackendStatus();backtest();
-setInterval(loadBackendStatus,30000);
+discoverPairs().then(()=>{loadMarkets();connectMarketWs();});loadBackendStatus();backtest();scanQuant();
+setInterval(loadBackendStatus,30000);\nsetInterval(scanQuant,60000);\n$('#scan').onclick=scanQuant;
 setInterval(()=>{if(LIVE_STATUS)loadPrivateAccount();},15000);
 setInterval(()=>{renderAccount();checkPaperRisk();},2000);
