@@ -1,4 +1,5 @@
 const{createClient}=require("redis");const R=process.env.REDIS_URL,G="https://api.gateio.ws/api/v4/futures/usdt";const r=createClient({url:R});r.on("error",e=>console.error(e.message));
+let decisionLogAt=0;
 let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0,pendingSide:"WAIT",pendingCount:0};
 const H={"User-Agent":"Jiacheng-AI-Master/4.0","Accept":"application/json"};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate "+x.status);return x.json()};const safe=async u=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000);try{const x=await fetch(u,{headers:H,signal:ctl.signal});if(!x.ok)throw Error("Gate "+x.status);return await x.json()}catch(e){console.error("Market data:",e.name==="AbortError"?"timeout":e.message);return[]}finally{clearTimeout(tm)}};
@@ -82,6 +83,11 @@ async function tick(){
 // 强反转确认：新方向评分足够高且来自趋势跟随/突破，普通回调不直接反手。
 q.reverseConfirmed=q.side!=="WAIT"&&q.score>=74&&(q.text.includes("趋势跟随")||q.text.includes("突破"));
 s.decision=q.side;
+if(Date.now()-decisionLogAt>=5000){
+  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score<68?"评分低于开仓线":q.score>=88?"强信号可直接执行":(s.pendingSide===q.side?"等待第二次确认":"首次确认"));
+  console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"1h",q.hBias||"—");
+  decisionLogAt=Date.now();
+}
 const active=s.positions[0];
 if(q.side==="WAIT"&&s.pendingSide!=="WAIT"&&s.pendingCount>0){q.waitReason=(q.waitReason||"信号暂未完全确认")+" · "+(s.pendingSide==="SHORT"?"做空":"做多")+"确认中 "+s.pendingCount+"/2"}
 const positionCount=s.positions.length;
