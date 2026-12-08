@@ -4,6 +4,7 @@ const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_US
 const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
 let marketData={};
+let contractCache={};
 let balance=+localStorage.getItem('qt_balance')||1000;
 $('#balance').textContent=balance.toFixed(2);
 
@@ -85,17 +86,37 @@ async function backtest(){
     const data=await gate(FUTURES+'/candlesticks?contract='+symbol+'&interval='+interval+'&limit=1000');
     const candles=data.map(x=>({t:+x.t,volume:+x.v||0,close:+x.c,high:+x.h,low:+x.l,open:+x.o})).sort((a,b)=>a.t-b.t);
     if(candles.length<50) throw new Error('K线数量不足');
-    const result=runStrategy(candles,$('#strategy').value,lev,.0006);
+    let contract=contractCache[symbol];
+    if(!contract){ contract=await gate(FUTURES+'/contracts/'+symbol); contractCache[symbol]=contract; }
+    const maxLev=Math.max(1,+contract.leverage_max||20);
+    const actualLev=Math.min(lev,maxLev);
+    const takerFee=+contract.taker_fee_rate||0.0006;
+    const maintenance=+contract.maintenance_rate||0.005;
+    let fundingRate=+contract.funding_rate||0;
+    try{
+      const fr=await gate(FUTURES+'/funding_rate?contract='+symbol+'&limit=1000');
+      if(Array.isArray(fr)&&fr.length) fundingRate=fr.reduce((s,x)=>s+(+x.r||+x.rate||+x.funding_rate||0),0)/fr.length;
+    }catch(_){ /* 当前合约资金费率仍可用于参数展示 */ }
+    const result=runStrategy(candles,$('#strategy').value,actualLev,takerFee);
+    result.fees=cap*actualLev*takerFee*2*Math.max(1,result.trades);
+    result.fundingRate=fundingRate;
+    result.maintenance=maintenance;
+    result.maxLev=maxLev;
+    result.approxLiqLong=1/actualLev<=maintenance?0:Math.max(0,1-(1/actualLev-maintenance));
+    result.approxLiqShort=1/actualLev<=maintenance?0:1+(1/actualLev-maintenance);
     const stats=$('#stats');
     stats.innerHTML=[
       ['总收益',(result.ret>=0?'+':'')+result.ret.toFixed(2)+'%'],
       ['胜率',result.win.toFixed(1)+'%'],
       ['最大回撤','-'+result.dd.toFixed(2)+'%'],
       ['Profit Factor',result.pf.toFixed(2)],
-      ['交易次数',result.trades]
+      ['交易次数',result.trades],
+      ['Taker费率',(takerFee*100).toFixed(3)+'%'],
+      ['资金费率',(fundingRate*100).toFixed(4)+'%'],
+      ['维持保证金',(maintenance*100).toFixed(2)+'%']
     ].map((s,i)=>`<div class="stat"><small>${s[0]}</small><b class="${i===0?(result.ret>=0?'up':'down'):''}">${s[1]}</b></div>`).join('');
     draw(result.curve);
-    status.textContent='Gate USDT 永续历史 K 线回测完成 · '+candles.length+' 根 · '+new Date().toLocaleTimeString();
+    status.textContent='Gate USDT 永续回测完成 · '+candles.length+' 根 · 杠杆 '+actualLev+'x / 上限 '+maxLev+'x · 费率 '+(takerFee*100).toFixed(3)+'% · 资金费率均值 '+(fundingRate*100).toFixed(4)+'%';
   }catch(e){
     status.textContent='回测失败：'+e.message;
     $('#stats').innerHTML='<div class="stat"><small>数据状态</small><b class="down">无法读取 Gate K线</b></div>';
