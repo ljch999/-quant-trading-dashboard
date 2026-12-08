@@ -48,19 +48,26 @@ function decide(frames,p){
    quality+=clamp(z.trend*.85+z.mom*.6+z.vol*.4,0,34)*ww;
    const rsx=side==="LONG"?Math.max(0,z.rsi-66):Math.max(0,34-z.rsi),ps=side==="LONG"?Math.max(0,(z.above?z.trend:0)-20):Math.max(0,(z.below?z.trend:0)-20);stretch+=Math.min(20,rsx*1.25+ps*.4)*ww;
   }
-  if(!w)return 0;let score=(total/w)*.46+(agree/w)*27+(quality/w)*.46-stretch/w;if(hBias===side)score+=9;else if(hBias!=="FLAT")score-=9;
-  const micro=info["5m"],microAtr=Math.max(micro?.atr||0,Math.max(p,1)*.0005),liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*.00025)):0;score+=side==="LONG"?clamp(liveDelta*8,-12,12):clamp(-liveDelta*8,-12,12);
-  // 多空评分独立保留反向证据：弱势方向也显示真实力量，不再因候选策略为空直接变成0。
-  let counter=0,cw=0;
-  for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];cw+=ww;const directional=side==="LONG"
-    ? clamp((z.rsi-50)*.7,-14,14)+clamp((p-(z.e20||p))/Math.max(z.atr,p*.00025)*4,-10,10)+(z.bull?8:-8)+(z.volume?2:0)
-    : clamp((50-z.rsi)*.7,-14,14)+clamp(((z.e20||p)-p)/Math.max(z.atr,p*.00025)*4,-10,10)+(z.bear?8:-8)+(z.volume?2:0);
-    counter+=clamp(28+directional,6,48)*ww;
+  if(!w)return 0;
+  // 多空方向评分独立计算：连续反映真实市场力量，不再依赖“是否存在策略候选”。
+  let score=(total/w)*.46+(agree/w)*27+(quality/w)*.46-stretch/w;
+  if(hBias===side)score+=9;else if(hBias!=="FLAT")score-=9;
+  const micro=info["5m"],microAtr=Math.max(micro?.atr||0,Math.max(p,1)*.0005),liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*.00025)):0;
+  score+=side==="LONG"?clamp(liveDelta*8,-12,12):clamp(-liveDelta*8,-12,12);
+  // 把每个周期的方向证据压缩到统一的 0~100 区间；弱势方向仍会随行情变化。
+  let evidence=0,eW=0;
+  for(const tf of shortTfs){
+    const z=info[tf];if(!z)continue;const ww=weights[tf];eW+=ww;
+    const rsiBias=side==="LONG"?clamp((z.rsi-50)*1.05,-30,30):clamp((50-z.rsi)*1.05,-30,30);
+    const emaBias=side==="LONG"?clamp(((p-(z.e20||p))/Math.max(z.atr,p*.00025))*9,-22,22):clamp((((z.e20||p)-p)/Math.max(z.atr,p*.00025))*9,-22,22);
+    const trendBias=side==="LONG"?(z.bull?12:-12):(z.bear?12:-12);
+    const volumeBias=z.volume?3:0;
+    evidence+=(50+rsiBias*.55+emaBias*.55+trendBias*.5+volumeBias)*ww;
   }
-  const evidenceScore=cw?counter/cw:6;
-  // 主要评分仍负责开仓判断；反向证据只用于避免UI出现“虚假的0分”。
-  score=score<=0?evidenceScore:score*.82+evidenceScore*.18;
-  return clamp(score,6,99);
+  const liveEvidence=eW?evidence/eW:50;
+  // 方向显示分使用连续证据与综合评分融合；策略候选只在后面的开仓逻辑中竞争。
+  score=score*.58+liveEvidence*.42;
+  return clamp(score,1,99);
  };
  const modes=["LONG","SHORT"].map(side=>{const market=scoreSide(side),best=filteredCandidates.filter(q=>q.side===side&&shortTfs.includes(q.tf)).sort((a,b)=>b.base-a.base)[0],styleBonus=best?best.base*.38:0;return{mode:"short",side,score:clamp(market*.66+styleBonus,0,99),best};}).sort((a,b)=>b.score-a.score);
  const best=modes[0],longScore=modes.find(x=>x.side==="LONG")?.score||0,shortScore=modes.find(x=>x.side==="SHORT")?.score||0;
