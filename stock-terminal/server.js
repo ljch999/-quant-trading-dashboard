@@ -23,6 +23,11 @@ const demo={
 };
 async function api(u,res){
   try{
+    if(u.pathname==='/api/rank'){
+      const sort=u.searchParams.get('sort')||'f3';
+      const x=await json('https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=80&po=1&np=1&fltt=2&invt=2&fid='+encodeURIComponent(sort)+'&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f12,f14,f2,f3,f4,f5,f6,f7,f8,f10,f15,f16,f17,f18');
+      return out(res,{data:x.data?.diff||[],total:x.data?.total||0});
+    }
     if(u.pathname==='/api/market'){
       const x=await json('https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f3,f4,f12,f14,f15,f16,f17,f18&secids=1.000001,0.399001,0.399006,1.000300,100.HSI,100.NDX,100.DJIA');
       return out(res,x.data?.diff||[]);
