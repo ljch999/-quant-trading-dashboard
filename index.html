@@ -11,6 +11,10 @@
 <div class="grid markets" id="markets"></div>
 </section>
 
+<section class="panel">
+<div class="panel-head"><div><h2>Gate K线</h2><span class="muted">实时行情 · 当前K线自动更新</span></div><div class="chart-controls"><select id="chartSymbol"></select><select id="chartInterval"><option value="1m">1分钟</option><option value="5m">5分钟</option><option value="15m">15分钟</option><option value="1h" selected>1小时</option><option value="4h">4小时</option><option value="1d">1天</option></select></div></div>
+<div class="kline-wrap"><canvas id="kline"></canvas></div>
+</section>
 
 <section class="panel">
 <div class="panel-head"><div><h2>策略回测实验室</h2><span class="muted" id="dataStatus">Gate 行情连接中…</span></div><button id="run">运行回测</button></div>
