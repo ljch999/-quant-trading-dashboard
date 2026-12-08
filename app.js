@@ -32,7 +32,7 @@ function msg(x){$('#tradeMsg').textContent=x}
 $('#longBtn').onclick=()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')};$('#shortBtn').onclick=()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')};document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#q-'+b.dataset.tab).classList.add('active')});
 $('#openTrade').onclick=openTrade;$('#runBacktest').onclick=runBacktest;$('#scanNow')?.addEventListener('click',scanTop);$('#indPeriod')?.addEventListener('change',updateIndicators);$('#tf').onchange=load;$('#refresh').onclick=load;setInterval(checkStops,1000);load();
 // ===== AI AUTO PAPER AGENT =====
-let aiTimer=null,aiOn=localStorage.getItem('aiAuto')==='1',aiLastTrade=0,aiDayStart=sim.balance,aiDayKey=new Date().toLocaleDateString();
+let aiTimer=null,aiOn=false,aiBusy=false,aiLastTrade=0,aiDayStart=sim.balance,aiDayKey=new Date().toLocaleDateString();
 function aiConfig(){return{risk:+$('#aiRisk')?.value||1,daily:+$('#aiDaily')?.value||3,max:+$('#aiMaxPos')?.value||2,mode:$('#aiMode')?.value||'auto'}}
 function aiAutoLeverage(p){let v=p.price?((p.atr||0)/p.price*100):1;let stop=Math.max(.35,Math.min(2.5,v*1.5));return Math.max(1,Math.min(100,Math.floor(8/stop)))}
 function aiResetDay(){let k=new Date().toLocaleDateString();if(k!==aiDayKey){aiDayKey=k;aiDayStart=sim.balance}}
@@ -81,17 +81,57 @@ function aiRender(d){
   $('#aiCooldown').textContent=cd>0?'冷却 '+Math.ceil(cd/1000)+'s':'可执行';
   let b=$('#aiToggle');if(b){b.textContent=aiOn?'ON':'OFF';b.className=aiOn?'ai-on':'ai-off'}
 }
+function aiMarketPayload(){
+  return pairs.map(p=>{
+    let a=bars[p[1]]||[],cl=a.map(x=>x.c),q=quantScore(a),at=atr(a,14),m=macd(a),bb=boll(a,20),price=mkt[p[1]]?.last||a.at(-1)?.c||0;
+    return {symbol:p[1],name:p[0],price,change24h:mkt[p[1]]?.change||0,score:q.score,rsi:rsi(cl,14),atrPct:price?(at/price*100):0,macdHist:m.h,bbMid:bb.m,bbUp:bb.up,bbLow:bb.lo};
+  });
+}
+async function aiModelTick(){
+  if(!aiOn||aiBusy)return;
+  aiBusy=true;
+  try{
+    aiResetDay();
+    let cfg=aiConfig();
+    if(aiDailyLoss()>=cfg.daily){aiRender({action:'STOP',reason:'达到 AI 日亏损保护 '+aiDailyLoss().toFixed(2)+'%'});return}
+    if(sim.positions.length>=cfg.max){aiRender({action:'HOLD',reason:'达到最大持仓 '+cfg.max});return}
+    let r=await fetch(API+'/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market:aiMarketPayload(),positions:sim.positions.map(x=>({symbol:x.symbol,side:x.side,entry:x.entry,leverage:x.leverage,pnl:pnlPos(x)})),risk:cfg.risk,daily:cfg.daily,mode:cfg.mode})});
+    let j=await r.json();
+    if(!r.ok||!j.ok)throw Error(j.error||'AI API error');
+    let d=j.decision||{},p=pairs.map(x=>({name:x[0],symbol:x[1]})).find(x=>x.symbol===d.symbol);
+    d.p=p?{...p,price:mkt[p.symbol]?.last||bars[p.symbol]?.at(-1)?.c||0,atr:atr(bars[p.symbol]||[],14),score:quantScore(bars[p.symbol]||[]).score}:null;
+    d.leverage=Math.max(1,Math.min(100,Number(d.leverage)||1));
+    d.reason=(d.strategy?'['+d.strategy+'] ':'')+(d.reason||'大模型完成分析')+' · 置信度 '+(Number(d.confidence)||0)+'% · '+d.leverage+'x';
+    aiRender(d);
+    if((d.action==='LONG'||d.action==='SHORT')&&d.p&&(Date.now()-aiLastTrade)>=(+$('#cooldown')?.value||60)*1000)aiOpenModel(d);
+  }catch(e){
+    aiRender({action:'WAIT',reason:'大模型连接失败：'+e.message});
+  }finally{aiBusy=false}
+}
+function aiOpenModel(d){
+  if(!d.p||sim.positions.some(x=>x.symbol===d.p.symbol))return false;
+  let cfg=aiConfig(),p=d.p.price,lev=Math.max(1,Math.min(100,Number(d.leverage)||1));
+  let riskPct=Math.max(.1,Math.min(cfg.risk,Number(d.riskPct)||cfg.risk));
+  let stopPct=Math.max(.2,Math.min(5,Number(d.slPct)||1));
+  let riskCash=Math.max(1,sim.balance*riskPct/100);
+  let notional=Math.max(10,Math.min(sim.balance*.25,riskCash/(stopPct/100)));
+  let margin=notional/lev;if(margin>available())return false;
+  let takePct=Math.max(.3,Math.min(10,Number(d.tpPct)||stopPct*1.8));
+  let s=d.action==='LONG'?'long':'short';
+  sim.positions.push({id:Date.now(),symbol:d.p.symbol,side:s,entry:p,notional,leverage:lev,tp:takePct,sl:stopPct,margin,ai:true,model:true});
+  sim.orders.unshift({time:new Date().toLocaleString(),type:'AI MODEL OPEN '+s.toUpperCase(),symbol:d.p.symbol,price:p,notional,leverage:lev});
+  aiLastTrade=Date.now();save();renderSim();return true;
+}
 function aiTick(){
   if(!aiOn)return;
-  let d=aiDecision();aiRender(d);
-  if((d.action==='LONG'||d.action==='SHORT')&&(Date.now()-aiLastTrade)>=(+$('#cooldown')?.value||60)*1000)aiOpen(d);
+  aiModelTick();
 }
 function setAi(on){
-  aiOn=on;localStorage.setItem('aiAuto',on?'1':'0');
+  aiOn=on;
   if(aiTimer)clearInterval(aiTimer);aiTimer=on?setInterval(aiTick,3000):null;
   aiRender({action:'WAIT',reason:on?'AI 已启动：每 3 秒扫描 Gate TOP 10':'AI 已关闭'});
   if(on)aiTick();
 }
 $('#aiToggle')?.addEventListener('click',()=>setAi(!aiOn));
 $('#aiRisk')?.addEventListener('change',aiTick);$('#aiDaily')?.addEventListener('change',aiTick);$('#aiMaxPos')?.addEventListener('change',aiTick);$('#aiMode')?.addEventListener('change',aiTick);
-setTimeout(()=>{if($('#aiToggle')){aiRender({action:'WAIT',reason:aiOn?'AI 自动模式已恢复':'打开 AI AUTO 后开始扫描 TOP 10'});if(aiOn){aiTimer=setInterval(aiTick,3000);aiTick()}}},1500);
+setTimeout(()=>{if($('#aiToggle'))aiRender({action:'WAIT',reason:'点击 AI AUTO 后接入高级大模型，实时分析 TOP 10'})},800);
