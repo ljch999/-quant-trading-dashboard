@@ -1,5 +1,5 @@
 const API=location.origin,WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
-const $=s=>{const e=document.querySelector(s);if(e)e.forEach=fn=>document.querySelectorAll(s).forEach(fn);return e}, $=s=>[...document.querySelectorAll(s)];
+const $=s=>document.querySelector(s), qsa=s=>[...document.querySelectorAll(s)];
 let pairs=[],mkt={},bars={},selected='',side='long',ticker=null,candleSockets=[],currentTf='1h',aiOn=false,aiTimer=null;
 let sim=JSON.parse(localStorage.getItem('jcPaperV3')||'null')||{balance:1000,positions:[],orders:[]};
 let vip=localStorage.getItem('jiachengPlan')==='vip';
@@ -79,7 +79,7 @@ async function load(){
 function bind(){
   $('#longBtn').onclick=()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')};$('#shortBtn').onclick=()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')};
   $('#openTrade').onclick=openTrade;$('#marketSelect').onchange=e=>selectMarket(e.target.value);$('#signalSymbol').onchange=e=>{selected=e.target.value;updateSignal();selectMarket(e.target.value)};$('#tradeSymbol').onchange=e=>{selected=e.target.value;renderAll()};$('#tf').onchange=e=>setTf(e.target.value);$('#refresh').onclick=load;
-  $('.qtab').forEach(b=>b.onclick=()=>{const go=()=>{$('.qtab').forEach(x=>x.classList.remove('active'));$$('.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#view-'+b.dataset.tab).classList.add('active')};b.dataset.tab==='signal'?go():requireVip(go)});
+  $('.qtab').forEach(b=>b.onclick=()=>{const go=()=>{$('.qtab').forEach(x=>x.classList.remove('active'));qsa('.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#view-'+b.dataset.tab).classList.add('active')};b.dataset.tab==='signal'?go():requireVip(go)});
   $('#runBacktest').onclick=()=>requireVip(backtest);$('#scanNow').onclick=()=>requireVip(scan);
   $('#aiToggle').onclick=()=>requireVip(()=>{aiOn=!aiOn;$('#aiToggle').textContent=aiOn?'ON':'OFF';$('#aiToggle').className=aiOn?'ai-on':'ai-off';if(aiTimer)clearInterval(aiTimer);if(aiOn){aiAnalyze();aiTimer=setInterval(aiAnalyze,15000)}});
   $('#planToggle').onclick=()=>requireVip(()=>{});$('#upgradeBtn').onclick=()=>requireVip(()=>{});$('#rechargeBtn').onclick=()=>$('#rechargeModal').hidden=false;$('#closeRecharge').onclick=()=>$('#rechargeModal').hidden=true;$('[data-plan]').forEach(b=>b.onclick=()=>alert('已选择'+(b.dataset.plan==='monthly'?'包月 20 USDT':'包年 200 USDT')+'。请配置微信收款二维码/支付链接。'));
@@ -104,7 +104,7 @@ async function load(){
 function bind(){
   $('#longBtn').onclick=()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')};$('#shortBtn').onclick=()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')};
   $('#openTrade').onclick=openTrade;$('#marketSelect').onchange=e=>selectMarket(e.target.value);$('#tradeSymbol').onchange=e=>{selected=e.target.value;renderAll()};$('#tf').onchange=e=>setTf(e.target.value);$('#refresh').onclick=load;
-  $('.qtab').forEach(b=>b.onclick=()=>{const go=()=>{$('.qtab').forEach(x=>x.classList.remove('active'));$$('.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#view-'+b.dataset.tab).classList.add('active')};b.dataset.tab==='signal'?go():requireVip(go)});
+  $('.qtab').forEach(b=>b.onclick=()=>{const go=()=>{$('.qtab').forEach(x=>x.classList.remove('active'));qsa('.view').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#view-'+b.dataset.tab).classList.add('active')};b.dataset.tab==='signal'?go():requireVip(go)});
   $('#runBacktest').onclick=()=>requireVip(backtest);$('#scanNow').onclick=()=>requireVip(scan);
   $('#aiToggle').onclick=()=>requireVip(()=>{aiOn=!aiOn;$('#aiToggle').textContent=aiOn?'ON':'OFF';$('#aiToggle').className=aiOn?'ai-on':'ai-off';if(aiTimer)clearInterval(aiTimer);if(aiOn){aiAnalyze();aiTimer=setInterval(aiAnalyze,15000)}});
   $('#planToggle').onclick=()=>requireVip(()=>{});$('#upgradeBtn').onclick=()=>requireVip(()=>{});$('#rechargeBtn').onclick=()=>$('#rechargeModal').hidden=false;$('#closeRecharge').onclick=()=>$('#rechargeModal').hidden=true;$('[data-plan]').forEach(b=>b.onclick=()=>alert('已选择'+(b.dataset.plan==='monthly'?'包月 20 USDT':'包年 200 USDT')+'。请配置微信收款二维码/支付链接。'));
