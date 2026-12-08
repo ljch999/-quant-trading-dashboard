@@ -46,13 +46,13 @@ function connectCandles(){
   closeCandles(); if(!pairs.length)return;
   const s=new WebSocket(WS); candleSocket=s;
   s.onopen=()=>pairs.forEach(p=>s.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[currentTf,p[1]]})));
-  s.onmessage=e=>{try{const z=JSON.parse(e.data);if(z.channel!=='futures.candlesticks'||!z.result)return;const rows=Array.isArray(z.result)?z.result:[z.result];rows.forEach(r=>{const name=Array.isArray(r)?String(r[6]||''):String(r.n||'');const symbol=name.includes('_')?name.split('_').slice(1).join('_'):selected;const v=Array.isArray(r)?{t:+r[0],o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:+r.t,o:+r.o,h:+r.h,l:+r.l,c:+r.c};if(!v.t||!v.c)return;let a=bars[symbol]||[],i=a.findIndex(q=>q.t===v.t);if(i>=0)a[i]=v;else a.push(v);bars[symbol]=a.sort((a,b)=>a.t-b.t).slice(-120);if(symbol===selected){drawChart();updateSignal()}})}catch{}};
+  s.onmessage=e=>{try{const z=JSON.parse(e.data);if(z.channel!=='futures.candlesticks'||!z.result)return;const rows=Array.isArray(z.result)?z.result:[z.result];rows.forEach(r=>{const name=Array.isArray(r)?String(r[6]||''):String(r.n||'');const symbol=name.includes('_')?name.split('_').slice(1).join('_'):selected;const rawT=Array.isArray(r)?+r[0]:+r.t;const v=Array.isArray(r)?{t:rawT<1e12?rawT*1000:rawT,o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:rawT<1e12?rawT*1000:rawT,o:+r.o,h:+r.h,l:+r.l,c:+r.c};if(!v.t||!v.c)return;let a=bars[symbol]||[],i=a.findIndex(q=>q.t===v.t);if(i>=0)a[i]=v;else a.push(v);bars[symbol]=a.sort((a,b)=>a.t-b.t).slice(-120);if(symbol===selected){drawChart();updateSignal()}})}catch{}};
   s.onerror=()=>setStatus('● K线重连中');
 }
 async function getBars(s){
   const d=await api('/api/gate/candlesticks?contract='+encodeURIComponent(s)+'&interval='+encodeURIComponent(currentTf)+'&limit=120');
   if(!Array.isArray(d))return [];
-  return d.map(x=>Array.isArray(x)?{t:+x[0],o:+x[5],h:+x[3],l:+x[4],c:+x[2]}:{t:+x.t,o:+x.o,h:+x.h,l:+x.l,c:+x.c}).filter(x=>x.t&&x.c).sort((a,b)=>a.t-b.t);
+  return d.map(x=>{const t=Array.isArray(x)?+x[0]:+x.t;return Array.isArray(x)?{t:t<1e12?t*1000:t,o:+x[5],h:+x[3],l:+x[4],c:+x[2]}:{t:t<1e12?t*1000:t,o:+x.o,h:+x.h,l:+x.l,c:+x.c}}).filter(x=>x.t&&x.c).sort((a,b)=>a.t-b.t);
 }
 function drawChart(){
   const cv=$('#chart'),a=bars[selected]||[];if(!cv)return;
@@ -60,6 +60,8 @@ function drawChart(){
   if(!a.length){g.fillStyle='#617286';g.font='12px sans-serif';g.fillText('K线加载中…',12,24);return}
   const hi=Math.max(...a.map(x=>x.h)),lo=Math.min(...a.map(x=>x.l)),span=hi-lo||1,step=w/a.length,y=v=>h-8-(v-lo)/span*(h-16);
   g.strokeStyle='#1d2a39';for(let i=1;i<5;i++){const yy=i*h/5;g.beginPath();g.moveTo(0,yy);g.lineTo(w,yy);g.stroke()}
+  const labelCount=Math.min(6,a.length);g.fillStyle='#7f8da1';g.font='11px sans-serif';g.textAlign='center';
+  for(let j=0;j<labelCount;j++){const idx=Math.round(j*(a.length-1)/(labelCount-1||1)),v=a[idx],x=idx*step+step/2,dte=new Date(v.t);const label=currentTf==='1d'||currentTf==='7d'?((dte.getMonth()+1)+'/'+dte.getDate()):((String(dte.getHours()).padStart(2,'0'))+':'+String(dte.getMinutes()).padStart(2,'0'));g.fillText(label,x,h-2)}
   a.forEach((v,i)=>{const x=i*step+step/2,up=v.c>=v.o;g.strokeStyle=up?'#32df9e':'#f05a68';g.fillStyle=g.strokeStyle;g.beginPath();g.moveTo(x,y(v.h));g.lineTo(x,y(v.l));g.stroke();const top=y(Math.max(v.o,v.c)),bh=Math.max(1,Math.abs(y(v.o)-y(v.c)));g.fillRect(x-Math.max(1,step*.32),top,Math.max(2,step*.64),bh)});
 }
 function renderCards(){
