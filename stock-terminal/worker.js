@@ -16,16 +16,16 @@ function decide(frames,p){
   const high=Math.max(...x.slice(-20,-1).map(z=>z.h)),low=Math.min(...x.slice(-20,-1).map(z=>z.l)),trend=clamp(Math.abs(e20-e50)/Math.max(atr,1)*12,0,30),mom=clamp(Math.abs(rsi-50)*1.15,0,25),vol=volNow>=avgV*1.15?12:volNow>=avgV*1.03?7:volNow>=avgV*.85?3:0;
   const z={e20,e50,rsi,atr,bull:e20>e50,bear:e20<e50,above:p>e20,below:p<e20,volume:volNow>=avgV*1.03,breakUp:p>high,breakDn:p<low,trend,mom,vol,high,low,volumeRatio:avgV?volNow/avgV:1};info[tf]=z;
   if(tf==="1h")continue;
-  const trendOk=regime==="trend"||regime==="volatile"||regime==="mixed",rangeOk=regime==="range"||regime==="mixed";
   const breakUpQuality=z.breakUp&&z.volume&&(close-high)>=Math.max(atr*.10,p*.00025),breakDnQuality=z.breakDn&&z.volume&&(low-close)>=Math.max(atr*.10,p*.00025);
-  const tl=z.bull&&z.above&&trendOk?52+trend+mom+vol:0,ts=z.bear&&z.below&&trendOk?52+trend+mom+vol:0,bl=breakUpQuality&&close>high&&trendOk?70+trend+mom+vol:0,bs=breakDnQuality&&close<low&&trendOk?70+trend+mom+vol:0;
+  const tl=z.bull&&z.above?52+trend+mom+vol:0,ts=z.bear&&z.below?52+trend+mom+vol:0,bl=breakUpQuality&&close>high?70+trend+mom+vol:0,bs=breakDnQuality&&close<low?70+trend+mom+vol:0;
   const ml=z.rsi>54&&z.rsi<72&&close>prev?48+mom+vol:0,ms=z.rsi<46&&z.rsi>28&&close<prev?48+mom+vol:0,rl=z.bull&&p>high&&prev<=high&&z.volume?68+trend+mom+vol:0,rs=z.bear&&p<low&&prev>=low&&z.volume?68+trend+mom+vol:0;
-  const meanL=rangeOk&&z.rsi<30&&close>prev?42+(30-z.rsi)*1.1:0,meanS=rangeOk&&z.rsi>70&&close<prev?42+(z.rsi-70)*1.1:0;
+  const meanL=z.rsi<30&&close>prev?42+(30-z.rsi)*1.1:0,meanS=z.rsi>70&&close<prev?42+(z.rsi-70)*1.1:0;
   for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
  }
  const h=info["1h"],hBias=h?(h.bull&&h.above?"LONG":h.bear&&h.below?"SHORT":"FLAT"):"FLAT";
  const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;
  const regime=env?(envTrend>=16&&envAtrPct>=0.0025?"trend":envAtrPct>=0.008?"volatile":envTrend<=8?"range":"mixed"):"mixed";
+ const filteredCandidates=candidates.filter(x=>regime==="range"?x.strategy==="均值回归"||x.strategy==="动量":regime==="trend"||regime==="volatile"?x.strategy!=="均值回归":true);
  const scoreSide=side=>{let total=0,w=0,agree=0,quality=0,stretch=0;
   for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const aligned=(side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear);
    if(aligned){agree+=ww;total+=(z.trend+z.mom+z.vol+24)*ww}else total+=Math.max(0,10-z.trend*.2)*ww;
@@ -35,7 +35,7 @@ function decide(frames,p){
   if(!w)return 0;let score=(total/w)*.46+(agree/w)*27+(quality/w)*.46-stretch/w;if(hBias===side)score+=9;else if(hBias!=="FLAT")score-=9;
   const micro=info["5m"],microAtr=Math.max(micro?.atr||0,Math.max(p,1)*.0005),liveDelta=micro?((p-(micro.e20||p))/Math.max(microAtr,p*.00025)):0;score+=side==="LONG"?clamp(liveDelta*8,-12,12):clamp(-liveDelta*8,-12,12);return clamp(score,0,99);
  };
- const modes=["LONG","SHORT"].map(side=>{const market=scoreSide(side),best=candidates.filter(q=>q.side===side&&shortTfs.includes(q.tf)).sort((a,b)=>b.base-a.base)[0],styleBonus=best?best.base*.38:0;return{mode:"short",side,score:clamp(market*.66+styleBonus,0,99),best};}).sort((a,b)=>b.score-a.score);
+ const modes=["LONG","SHORT"].map(side=>{const market=scoreSide(side),best=filteredCandidates.filter(q=>q.side===side&&shortTfs.includes(q.tf)).sort((a,b)=>b.base-a.base)[0],styleBonus=best?best.base*.38:0;return{mode:"short",side,score:clamp(market*.66+styleBonus,0,99),best};}).sort((a,b)=>b.score-a.score);
  const best=modes[0],longScore=modes.find(x=>x.side==="LONG")?.score||0,shortScore=modes.find(x=>x.side==="SHORT")?.score||0;
  const analysis=[{type:"filter",name:"1h方向过滤",score:h?Number((hBias==="FLAT"?50:hBias==="LONG"?76:24).toFixed(1)):null,detail:h?("1h "+(hBias==="LONG"?"偏多":hBias==="SHORT"?"偏空":"震荡")+" · 仅作方向过滤，不直接开仓"):"等待1h数据"},...modes.map(x=>({type:"style",name:"短线 "+x.side,score:Number(x.score.toFixed(1))})),...shortTfs.filter(tf=>info[tf]).map(tf=>{const z=info[tf];return{type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}})].slice(0,12);
  if(!best||best.score<54||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"短线扫描：优势不足，继续寻找快进快出机会",analysis};
