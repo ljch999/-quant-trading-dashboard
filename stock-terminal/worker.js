@@ -31,10 +31,23 @@ function decide(frames,p){
  const weights={"5m":1,"15m":1.15,"30m":1.25,"1h":1.4,"4h":1.7,"1d":2};
  const vote={LONG:0,SHORT:0};
  for(const tf of names){const f=info[tf];if(f){if(f.bull)vote.LONG+=weights[tf]||1;if(f.bear)vote.SHORT+=weights[tf]||1}}
+ const higher={LONG:0,SHORT:0},mid={LONG:0,SHORT:0};
+ for(const tf of ["1d","4h"]){const f=info[tf];if(f){if(f.bull)higher.LONG+=weights[tf];if(f.bear)higher.SHORT+=weights[tf]}}
+ for(const tf of ["1h","30m","15m"]){const f=info[tf];if(f){if(f.bull)mid.LONG+=weights[tf];if(f.bear)mid.SHORT+=weights[tf]}}
  all.sort((a,b)=>(b.score*(weights[b.tf]||1))-(a.score*(weights[a.tf]||1)));
- const q=all[0], direction=vote.LONG>vote.SHORT?"LONG":vote.SHORT>vote.LONG?"SHORT":"WAIT";
- if(!q||q.side!==direction||Math.abs(vote.LONG-vote.SHORT)<1)return{side:"WAIT",score:0,at:info["5m"]?.atr||info["15m"]?.atr||0,text:"全周期扫描：方向未形成一致优势，等待机会"};
- return{side:q.side,score:q.score,at:q.atr,text:"全周期自动择优："+q.tf+" · "+q.strategy+" · "+q.side+" · 周期权重/趋势/动量/突破/均值回归/成交量综合"};
+ const q=all[0], overall=vote.LONG>vote.SHORT?"LONG":vote.SHORT>vote.LONG?"SHORT":"WAIT";
+ const high= higher.LONG>higher.SHORT?"LONG":higher.SHORT>higher.LONG?"SHORT":"WAIT";
+ const middle=mid.LONG>mid.SHORT?"LONG":mid.SHORT>mid.LONG?"SHORT":"WAIT";
+ if(!q)return{side:"WAIT",score:0,at:info["5m"]?.atr||info["15m"]?.atr||0,text:"全周期扫描：暂未形成有效策略信号"};
+ // 高周期只负责大方向过滤，中周期确认，短周期负责找进场；不再要求6个周期全部同向。
+ const alignedHigh=high==="WAIT"||q.side===high;
+ const alignedMid=middle==="WAIT"||q.side===middle;
+ const shortTf=q.tf==="5m"||q.tf==="15m"||q.tf==="30m";
+ const enough=(alignedHigh&&alignedMid)||(!shortTf&&q.score>=82);
+ if(!enough)return{side:"WAIT",score:0,at:q.atr,text:"全周期扫描：大方向与进场信号暂未形成有效组合，等待确认"};
+ const boost=alignedHigh?6:0;
+ const finalScore=Math.min(99,q.score+boost);
+ return{side:q.side,score:finalScore,at:q.atr,text:"全周期自动择优："+q.tf+" · "+q.strategy+" · "+q.side+" · 高周期方向/中周期确认/短周期进场综合"};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
