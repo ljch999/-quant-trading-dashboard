@@ -7,7 +7,7 @@
 <main>
 <section class="chart card"><div class="charthead"><b>BTC/USDT 永续</b><span id="chartInfo">--</span></div><canvas id="chart"></canvas></section>
 <section class="quant card">
-<div class="strategy-title"><div class="auto-trade"><b id="autoState">自动化交易已关闭</b><span id="autoDetail">开启后策略自主决定开仓、平仓、止损、止盈，可同时持有多空多个模拟仓位。</span></div></div><div class="strategy-title"><div><small>AI自动择优</small><h2>BTC 全策略自动选择</h2><p>趋势回踩 · 趋势突破 · 趋势跟随 → 实时评分择优 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
+<div class="strategy-title"><div class="auto-trade"><b id="autoState">自动化交易已关闭</b><span id="autoDetail">开启后由策略自动决定方向、入场、保证金、仓位、杠杆、止损、止盈和反转平仓，可同时持有多空多个模拟仓位。</span></div></div><div class="strategy-title"><div><small>AI自动择优</small><h2>BTC 全策略自动选择</h2><p>趋势回踩 · 趋势突破 · 趋势跟随 → 实时评分择优 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
 <div class="strategy-grid">
 <div><b>① 1H趋势</b><span id="s1">等待数据</span></div>
 <div><b>② 15M确认</b><span id="s2">等待数据</span></div>
@@ -16,9 +16,9 @@
 </div>
 <div class="qrule">系统自动比较趋势回踩、趋势突破、趋势跟随等信号，实时选择当前评分最高且风险条件合格的方向；多空自动判断，自动选择杠杆、止损、止盈和反转平仓。目标是提高风险收益比，不保证盈利。</div>
 <div class="trade"><div class="auto-control"><button id="autoRun">启动自动化交易</button><div><b id="runState">手动模式</b><span id="runDetail">开启后策略持续运行并自动管理仓位</span></div></div>
-<div class="lev"><span>模拟杠杆</span><div id="levs"><button data-l="1">1x</button><button data-l="5">5x</button><button data-l="10" class="active">10x</button><button data-l="20">20x</button><button data-l="50">50x</button><button data-l="100">100x</button></div></div>
-<div class="margin"><span>每次保证金</span><input id="margin" type="number" min="1" value="100"><b>USDT</b></div>
-<label class="auto"><input id="auto" type="checkbox" checked> 允许策略自动开仓</label>
+<div class="lev"><span>自动杠杆（自动化模式由策略决定）</span><div id="levs"><button data-l="1">1x</button><button data-l="5">5x</button><button data-l="10" class="active">10x</button><button data-l="20">20x</button><button data-l="50">50x</button><button data-l="100">100x</button></div></div>
+<div class="margin"><span>自动保证金/仓位</span><input id="margin" type="number" min="1" value="100" disabled><b>AI自动计算</b></div>
+<label class="auto"><input id="auto" type="checkbox" checked> 允许策略自动开仓（自动模式下由AI决定是否进场）</label>
 <div class="actions"><button id="close">全部模拟平仓</button></div>
 <div id="position" class="position">空仓 · 等待自动择优信号</div>
 </div>
