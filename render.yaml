@@ -18,6 +18,11 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-6.2-astra
+      - key: REDIS_URL
+        fromService:
+          name: jiacheng-btc-automation-state
+          type: keyvalue
+          property: connectionString
 
   - type: keyvalue
     name: jiacheng-btc-automation-state
