@@ -1,7 +1,7 @@
 const API='https://api.gateio.ws/api/v4';
 const BACKEND='https://quant-trading-dashboard-ivx5.onrender.com';
 const FUTURES='/futures/usdt';
-const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT']];
+const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],['BNB/USDT','BNB_USDT'],['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['ADA/USDT','ADA_USDT'],['AVAX/USDT','AVAX_USDT'],['LINK/USDT','LINK_USDT'],['DOT/USDT','DOT_USDT'],['TRX/USDT','TRX_USDT'],['LTC/USDT','LTC_USDT'],['SUI/USDT','SUI_USDT'],['APT/USDT','APT_USDT'],['PEPE/USDT','PEPE_USDT']];
 const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
 let marketData={};
