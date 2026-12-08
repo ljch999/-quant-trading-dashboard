@@ -18,3 +18,47 @@
 
 /* QUANT TERMINAL PRO layout */
 body{background:#070a0f}.topbar{height:58px}.layout{max-width:1700px}.sidebar{width:175px}.market-strip{background:#0a0f15;border:1px solid #1d2936;border-radius:3px;padding:8px 10px;display:flex;align-items:center;gap:18px;margin-bottom:8px}.strip-title{min-width:170px}.strip-title b{display:block;font-size:10px}.strip-title span{color:#566579;font-size:8px}.strip-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;flex:1}.strip-stats div{background:#0d141d;padding:7px 9px}.strip-stats small{color:#566579;font-size:7px}.strip-stats b{display:block;font-size:12px}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:8px}.charts-panel{padding:10px}.hero-price{display:flex;align-items:baseline;gap:9px;height:34px}.hero-price strong{font-size:25px}.hero-chart{display:none}.market-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.coin{padding:7px;background:#0c131b}.coinhead{display:flex;justify-content:space-between}.coinhead b{font-size:9px}.coinhead small{font-size:6px}.market-mini{display:flex;justify-content:space-between;gap:4px;margin-top:5px}.market-mini span{background:#101821;padding:4px;color:#58677a;font-size:6px;flex:1}.market-mini b{font-size:7px;color:#b9c4d0}.chart-collapsed{display:none}.coin canvas{height:180px}.coin.selected{grid-column:span 2}.coin.selected .coinhead b{font-size:13px}.coin.selected .right b{font-size:19px}.order-panel{padding:11px}.quant,.positions-panel{margin-top:8px;padding:10px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.form-row{display:flex;gap:6px;align-items:end;flex-wrap:wrap}.form-row label{min-width:105px}.position-columns{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ai-status{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:5px}.ai-status>div{background:#10161f;padding:8px}@media(max-width:1100px){.sidebar{display:none}.market-grid{grid-template-columns:repeat(3,1fr)}}@media(max-width:800px){.workspace{grid-template-columns:1fr}.market-grid{grid-template-columns:repeat(2,1fr)}.metrics{grid-template-columns:repeat(2,1fr)}.position-columns{grid-template-columns:1fr}.strip-stats{grid-template-columns:repeat(2,1fr)}}@media(max-width:520px){main{padding:7px}.market-strip{display:block}.strip-title{margin-bottom:7px}.market-grid{grid-template-columns:repeat(2,1fr)}.coin.selected{grid-column:span 2}.coin canvas{height:200px}.ai-status{grid-template-columns:1fr}}
+
+
+/* MOBILE PORTRAIT FIRST */
+html,body{width:100%;overflow-x:hidden}
+body{min-width:0}
+.layout{display:block;width:100%;max-width:680px;margin:0 auto}
+.sidebar{display:none}
+main{display:block;width:100%;min-height:auto;padding:8px}
+.market-strip{display:block;padding:8px;margin-bottom:7px}
+.strip-title{min-width:0;margin-bottom:7px}
+.strip-stats{grid-template-columns:repeat(2,1fr);gap:5px}
+.workspace{display:flex;flex-direction:column;gap:7px}
+.charts-panel,.order-panel{width:100%}
+.order-panel{order:2}
+.charts-panel{order:1}
+.market-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.coin{min-width:0;padding:6px}
+.coin.selected{grid-column:1/-1}
+.coin canvas{height:180px}
+.quant,.positions-panel{width:100%}
+.metrics{grid-template-columns:repeat(2,1fr)}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.form-row label{min-width:0}
+.ai-status{grid-template-columns:1fr 1fr}
+.ai-status>div:first-child{grid-column:1/-1}
+.position-columns{grid-template-columns:1fr}
+@media(max-width:520px){
+  header.topbar{height:54px;padding:0 9px}
+  .brand strong{font-size:12px}
+  .brand small{font-size:7px}
+  .topstats span:last-child{display:none}
+  main{padding:6px}
+  .panel{padding:9px}
+  .market-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .coin.selected{grid-column:1/-1}
+  .coin canvas{height:170px}
+  .hero-price strong{font-size:22px}
+  .chart-tools{display:flex;gap:4px}
+  .chart-tools select{max-width:92px;padding:7px}
+  .form-row{grid-template-columns:1fr 1fr}
+  .quant .form-row{grid-template-columns:1fr 1fr}
+  .ai-status{grid-template-columns:1fr}
+  .ai-status>div:first-child{grid-column:auto}
+}
