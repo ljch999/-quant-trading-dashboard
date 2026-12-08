@@ -13,6 +13,19 @@ function fillSymbols(){let h=pairs.map(p=>'<option value="'+p[1]+'">'+p[0]+'</op
 async function load(){
   try{
     $('#status').textContent='● CONNECTING';
+    // 首屏使用上次缓存/默认热门合约，先把实时行情画出来；Gate REST 后台再刷新排名
+    const cached=JSON.parse(localStorage.getItem('jcMarketCache')||'null');
+    if(!pairs.length){
+      pairs=cached?.pairs?.length?cached.pairs:[
+        ['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],
+        ['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['BNB/USDT','BNB_USDT'],
+        ['SUI/USDT','SUI_USDT'],['ADA/USDT','ADA_USDT'],['LINK/USDT','LINK_USDT'],['AVAX/USDT','AVAX_USDT']
+      ];
+      if(cached?.mkt)Object.assign(mkt,cached.mkt);
+      selected=selected||pairs[0][1];
+      render();
+      connect();
+    }
     const tk=await api('/tickers');
     if(!Array.isArray(tk))throw Error('Gate tickers格式错误');
     const valid=tk.filter(x=>x&&typeof x.contract==='string'&&x.contract.endsWith('_USDT'));
@@ -25,6 +38,8 @@ async function load(){
         high:+x.high_24h||0,low:+x.low_24h||0
       };
     });
+    localStorage.setItem('jcMarketCache',JSON.stringify({pairs,mkt}));
+    render();
     // 先显示行情，再后台加载K线，避免打开页面被10个K线请求拖慢
     render();
     connect();
