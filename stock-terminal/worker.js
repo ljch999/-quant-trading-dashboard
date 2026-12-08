@@ -105,7 +105,20 @@ if(active){
   ?"AI决策：等待 · "+q.text
   :"AI决策：准备"+(q.side==="LONG"?"做多":"做空")+" · "+modeName+" · "+q.text+" · "+q.score+"分";
 }
-s.analysis=[{type:"stage",name:"实时行情",score:null,detail:"BTC/USDT 6周期数据已更新"},{type:"stage",name:"市场状态",score:null,detail:"趋势 · 动量 · 波动 · 成交量 · 突破"},{type:"stage",name:"风格比较",score:null,detail:"短线 / 中线 / 长线动态评分"},{type:"stage",name:"当前选择",score:q.score,detail:s.decisionText},...(q.analysis||[])].slice(0,16);
+const now=new Date().toLocaleTimeString("zh-CN",{hour12:false});
+const liveDetails=[
+ {type:"stage",name:"["+now+"] 实时行情",score:null,detail:"BTC/USDT 最新价 "+price.toFixed(2)+" · 6周期同步更新"},
+ {type:"stage",name:"["+now+"] 趋势判断",score:null,detail:"EMA20/EMA50 · 多周期方向一致性 · 趋势强度"},
+ {type:"stage",name:"["+now+"] 动量判断",score:null,detail:"RSI14 · 当前动量方向 · 超买/超卖状态"},
+ {type:"stage",name:"["+now+"] 波动判断",score:null,detail:"ATR14 · 波动率 · 动态止损/止盈距离"},
+ {type:"stage",name:"["+now+"] 成交量判断",score:null,detail:"当前成交量与20周期均量比较 · 确认突破有效性"},
+ {type:"stage",name:"["+now+"] 结构判断",score:null,detail:"前20周期高低点 · 突破/跌破 · 假突破过滤"},
+ {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"趋势跟随 · 突破 · 动量 · 均值回归同时评估"},
+ {type:"stage",name:"["+now+"] 周期选择",score:null,detail:"短线 / 中线 / 长线动态比较，不固定周期"},
+ {type:"stage",name:"["+now+"] 多空比较",score:q.score,detail:"当前最优方向 "+(q.side==="LONG"?"做多":q.side==="SHORT"?"做空":"等待")+" · 综合评分 "+q.score},
+ {type:"stage",name:"["+now+"] 当前决策",score:q.score,detail:s.decisionText}
+];
+s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  for(const p of s.positions.slice()){
   let d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;
   const age=Date.now()-(p.openedAt||Date.now()), r=Math.max(p.atr||0,Math.abs(p.entry-p.sl)/1.2), move=(price-p.entry)*d;
