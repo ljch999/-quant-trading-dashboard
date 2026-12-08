@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { createClient } from 'redis';
 
 const app=express();
 app.use(express.json({limit:'64kb'}));
@@ -13,6 +14,12 @@ const LIVE=process.env.GATE_LIVE_TRADING==='true';
 const OPENAI_KEY=process.env.OPENAI_API_KEY;
 const OPENAI_MODEL=process.env.OPENAI_MODEL||'gpt-6.2-astra';
 const FRONTEND=path.resolve(process.cwd(),'..');
+const REDIS_URL=process.env.REDIS_URL;
+let redis=null;
+if(REDIS_URL){ redis=createClient({url:REDIS_URL}); redis.on('error',e=>console.error('Redis:',e.message)); redis.connect().catch(e=>console.error('Redis connect:',e.message)); }
+async function redisGet(key){ if(!redis||!redis.isReady)return null; const v=await redis.get(key); return v?JSON.parse(v):null; }
+async function redisSet(key,value){ if(!redis||!redis.isReady)throw new Error('后台状态存储未连接'); await redis.set(key,JSON.stringify(value)); }
+const cleanDecision=d=>({action:['LONG','SHORT','WAIT'].includes(d?.action)?d.action:'WAIT',symbol:String(d?.symbol||''),confidence:Number.isFinite(Number(d?.confidence))?Number(d.confidence):0,reason:String(d?.reason||d?.waitReason||'等待实时市场信号'),marketMessage:String(d?.marketMessage||d?.reason||'等待实时市场信号'),score:Number.isFinite(Number(d?.score))?Number(d.score):null,longScore:Number.isFinite(Number(d?.longScore))?Number(d.longScore):null,shortScore:Number.isFinite(Number(d?.shortScore))?Number(d.shortScore):null});
 
 app.use(express.static(FRONTEND));
 
@@ -138,7 +145,8 @@ app.get('/api/news/global',async(req,res)=>{
   }catch(e){res.status(502).json({ok:false,error:safeError(e),items:[]})}
 });
 
-app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));
+app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));\n\napp.get('/api/automation/state',async(req,res)=>{try{const state=await redisGet('jc:state');res.set('Cache-Control','no-store');res.json({ok:true,available:Boolean(state),state:state?{...state,decision:state.decision||'WAIT',decisionText:state.decisionText||'等待实时市场信号',analysis:Array.isArray(state.analysis)?state.analysis:[],positions:Array.isArray(state.positions)?state.positions:[],orders:Array.isArray(state.orders)?state.orders:[],updatedAt:state.updatedAt||Date.now()}:null});}catch(e){res.status(503).json({ok:false,error:'后台状态暂不可用'})}});
+app.post('/api/automation/control',async(req,res)=>{try{const current=await redisGet('jc:control')||{};const enabled=Boolean(req.body?.enabled);const amount=Math.max(0,Number(req.body?.amount)||0);const next={...current,enabled,amount,updatedAt:Date.now()};await redisSet('jc:control',next);res.json({ok:true,control:next});}catch(e){res.status(503).json({ok:false,error:'后台自动化服务未连接，请先启动 Render Worker'})}});
 
 app.post('/api/ai/analyze',async(req,res)=>{
   if(!OPENAI_KEY) return res.status(503).json({ok:false,error:'OPENAI_API_KEY is not configured on the server'});
@@ -169,7 +177,7 @@ app.post('/api/ai/analyze',async(req,res)=>{
     }
     if(!decision) throw new Error('AI returned invalid JSON');
     decision.action=['LONG','SHORT','WAIT'].includes(decision.action)?decision.action:'WAIT';
-    decision.marketMessage=String(decision.marketMessage||decision.reason||'AI正在等待有效市场信号').slice(0,180);
+    decision=cleanDecision(decision); decision.marketMessage=decision.marketMessage.slice(0,180);
     decision.confidence=Math.max(0,Math.min(100,Number(decision.confidence)||0));
     decision.leverage=Math.max(1,Math.min(100,Math.round(Number(decision.leverage)||1)));
     decision.riskPct=Math.max(.1,Math.min(5,Number(decision.riskPct)||risk));
