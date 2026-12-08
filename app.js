@@ -151,7 +151,7 @@ function setup(){
  on('upgradeBtn',()=>setPlan(true));
  on('rechargeBtn',()=>$('#rechargeModal')?.removeAttribute('hidden'));
  on('closeRecharge',()=>$('#rechargeModal')?.setAttribute('hidden','hidden'));
- document.querySelectorAll('.recharge-options button').forEach(b=>b.onclick=()=>alert('已选择充值 '+b.dataset.amount+' USDT，支付通道接入后即可完成充值。'));
+ document.querySelectorAll('.recharge-options button').forEach(b=>b.onclick=()=>alert('已选择VIP '+(b.dataset.plan==='monthly'?'包月':'包年')+'，价格 '+b.dataset.amount+' USDT。支付通道接入后即可完成支付。'));
  setInterval(checkStops,1000);setInterval(aiTick,5000);
  updatePlanUI();
  load();
