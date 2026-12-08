@@ -145,7 +145,9 @@ app.get('/api/news/global',async(req,res)=>{
   }catch(e){res.status(502).json({ok:false,error:safeError(e),items:[]})}
 });
 
-app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));\n\napp.get('/api/automation/state',async(req,res)=>{try{const state=await redisGet('jc:state');res.set('Cache-Control','no-store');res.json({ok:true,available:Boolean(state),state:state?{...state,decision:state.decision||'WAIT',decisionText:state.decisionText||'等待实时市场信号',analysis:Array.isArray(state.analysis)?state.analysis:[],positions:Array.isArray(state.positions)?state.positions:[],orders:Array.isArray(state.orders)?state.orders:[],updatedAt:state.updatedAt||Date.now()}:null});}catch(e){res.status(503).json({ok:false,error:'后台状态暂不可用'})}});
+app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));
+
+app.get('/api/automation/state',async(req,res)=>{try{const state=await redisGet('jc:state');res.set('Cache-Control','no-store');res.json({ok:true,available:Boolean(state),state:state?{...state,decision:state.decision||'WAIT',decisionText:state.decisionText||'等待实时市场信号',analysis:Array.isArray(state.analysis)?state.analysis:[],positions:Array.isArray(state.positions)?state.positions:[],orders:Array.isArray(state.orders)?state.orders:[],updatedAt:state.updatedAt||Date.now()}:null});}catch(e){res.status(503).json({ok:false,error:'后台状态暂不可用'})}});
 app.post('/api/automation/control',async(req,res)=>{try{const current=await redisGet('jc:control')||{};const enabled=Boolean(req.body?.enabled);const amount=Math.max(0,Number(req.body?.amount)||0);const next={...current,enabled,amount,updatedAt:Date.now()};await redisSet('jc:control',next);res.json({ok:true,control:next});}catch(e){res.status(503).json({ok:false,error:'后台自动化服务未连接，请先启动 Render Worker'})}});
 
 app.post('/api/ai/analyze',async(req,res)=>{
