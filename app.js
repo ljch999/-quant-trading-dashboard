@@ -4,14 +4,78 @@ let sim=JSON.parse(localStorage.getItem('quantSimV2')||'null')||{balance:1000,po
 const fmt=(x,d=2)=>Number(x||0).toLocaleString(undefined,{maximumFractionDigits:d}),pct=x=>(x>=0?'+':'')+fmt(x,2)+'%';
 const api=async p=>{let r=await fetch(API+'/api/gate'+p);if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
 const save=()=>localStorage.setItem('quantSimV2',JSON.stringify(sim));
-async function getBars(s){let d=await api('/candlesticks?contract='+s+'&interval='+encodeURIComponent($('#tf').value)+'&limit=120');return d.map(x=>({t:+x.t,o:+x.o,h:+x.h,l:+x.l,c:+x.c})).sort((a,b)=>a.t-b.t)}
+async function getBars(s){let d=await api('/candlesticks?contract='+s+'&interval='+encodeURIComponent($('#tf').value)+'&limit=120');if(!Array.isArray(d))return [];return d.map(x=>{if(Array.isArray(x))return {t:+x[0],o:+x[5],h:+x[3],l:+x[4],c:+x[2]};return {t:+x.t,o:+x.o,h:+x.h,l:+x.l,c:+x.c}}).filter(x=>x.t&&x.c).sort((a,b)=>a.t-b.t)}
 function draw(cv,a){if(!cv||!a.length)return;let r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;let g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,r.width,r.height);let hi=Math.max(...a.map(x=>x.h)),lo=Math.min(...a.map(x=>x.l)),w=r.width/a.length,y=v=>r.height-6-(v-lo)/(hi-lo||1)*(r.height-12);g.strokeStyle='#243243';for(let i=0;i<4;i++){let yy=8+i*(r.height-16)/3;g.beginPath();g.moveTo(0,yy);g.lineTo(r.width,yy);g.stroke()}a.forEach((v,i)=>{let xx=i*w+w/2;g.strokeStyle=v.c>=v.o?'#18c98f':'#e54855';g.fillStyle=g.strokeStyle;g.beginPath();g.moveTo(xx,y(v.h));g.lineTo(xx,y(v.l));g.stroke();let top=y(Math.max(v.o,v.c)),bh=Math.max(1,Math.abs(y(v.o)-y(v.c)));g.fillRect(xx-w*.3,top,Math.max(1,w*.6),bh)})}
 function card(p,i){let s=p[1],m=mkt[s]||{},a=s===selected;return '<article class="coin '+(a?'selected':'')+'" onclick="window.selectMarket(\''+s+'\')"><div class="coinhead"><div><b>'+p[0]+'</b><small>USDT PERP · 24H</small></div><div class="right"><b>$'+fmt(m.last,6)+'</b><em class="'+(m.change>=0?'up':'down')+'">'+pct(m.change||0)+'</em></div></div><div class="market-mini"><span>VOL <b>'+fmt((m.vol||0)/1e6)+'M</b></span><span>HIGH <b>'+fmt(m.high,5)+'</b></span><span>LOW <b>'+fmt(m.low,5)+'</b></span></div>'+(a?'<canvas id="cv'+i+'"></canvas>':'')+'</article>'}
 function render(){let box=$('#markets');if(!box)return;box.innerHTML=pairs.map(card).join('');pairs.forEach((p,i)=>p[1]===selected&&draw($('#cv'+i),bars[p[1]]||[]));let a=pairs.map(p=>mkt[p[1]]).filter(Boolean),up=a.filter(x=>x.change>=0).length,avg=a.reduce((n,x)=>n+x.change,0)/(a.length||1);if($('#overview'))$('#overview').innerHTML=[['TOP10',pairs.length,'LIVE'],['上涨',up,up+'/'+a.length],['平均',pct(avg),'24H'],['余额',fmt(sim.balance)+' USDT','SIM']].map(x=>'<div><small>'+x[0]+'</small><b>'+x[1]+'</b><span>'+x[2]+'</span></div>').join('');let m=mkt[selected]||{};if($('#heroPrice'))$('#heroPrice').textContent='$'+fmt(m.last,6);if($('#heroChange')){$('#heroChange').textContent=pct(m.change||0);$('#heroChange').className=m.change>=0?'up':'down'}fillSymbols();renderSim();updateSignal()}
 window.selectMarket=s=>{if(!pairs.some(p=>p[1]===s))return;selected=s;let m=pairs.find(p=>p[1]===s);if($('#selectedMarketLabel'))$('#selectedMarketLabel').textContent=m[0];render()};
 function fillSymbols(){let h=pairs.map(p=>'<option value="'+p[1]+'">'+p[0]+'</option>').join('');let t=$('#tradeSymbol');if(t){let old=t.value;t.innerHTML=h;t.value=pairs.some(p=>p[1]===old)?old:selected}let ms=$('#marketSelect');if(ms){ms.innerHTML=h;ms.value=selected}}
-async function load(){try{$('#status').textContent='● CONNECTING';let [ct,tk]=await Promise.all([api('/contracts'),api('/tickers')]);let ok=new Set(ct.filter(x=>x.name?.endsWith('_USDT')&&!x.in_delisting).map(x=>x.name)),turn=new Map(tk.map(x=>[x.contract,+x.volume_24h_quote||0]));pairs=[...ok].sort((a,b)=>(turn.get(b)||0)-(turn.get(a)||0)).slice(0,10).map(s=>[s.replace('_','/'),s]);if(!pairs.length)throw Error('没有USDT永续');if(!pairs.some(p=>p[1]===selected))selected=pairs[0][1];tk.forEach(x=>{if(pairs.some(p=>p[1]===x.contract))mkt[x.contract]={last:+x.last,change:+x.change_percentage,vol:+x.volume_24h_quote,high:+x.high_24h,low:+x.low_24h}});await Promise.all(pairs.map(async p=>bars[p[1]]=await getBars(p[1])));render();connect();$('#status').textContent='● GATE CONNECTED'}catch(e){console.error(e);$('#status').textContent='● CONNECTION ERROR';if($('#markets'))$('#markets').innerHTML='<div class="empty">行情加载失败 · 点击刷新</div>'}}
-function connect(){try{ticker?.close()}catch{}cs.forEach(s=>{try{s.close()}catch{}});cs=[];ticker=new WebSocket(WS);ticker.onopen=()=>ticker.send(JSON.stringify({time:Date.now()/1000|0,channel:'futures.tickers',event:'subscribe',payload:pairs.map(p=>p[1])}));ticker.onmessage=e=>{try{let z=JSON.parse(e.data);if(z.channel!=='futures.tickers')return;for(let x of (Array.isArray(z.result)?z.result:[z.result]).filter(Boolean))if(mkt[x.contract])Object.assign(mkt[x.contract],{last:+x.last,change:+x.change_percentage,vol:+x.volume_24h_quote,high:+x.high_24h,low:+x.low_24h});render()}catch{}};pairs.forEach(p=>{let s=new WebSocket(WS);s.onopen=()=>s.send(JSON.stringify({time:Date.now()/1000|0,channel:'futures.candlesticks',event:'subscribe',payload:[$('#tf').value,p[1]]}));s.onmessage=e=>{try{let z=JSON.parse(e.data),r=z.result;if(z.channel!=='futures.candlesticks'||!r)return;r=Array.isArray(r)?r[0]:r;if(!r?.contract)return;let v={t:+r.t,o:+r.o,h:+r.h,l:+r.l,c:+r.c},a=bars[r.contract]||[],i=a.findIndex(q=>q.t===v.t);if(i>=0)a[i]=v;else a.push(v);bars[r.contract]=a.slice(-120);render()}catch{}};cs.push(s)})}
+async function load(){
+  try{
+    $('#status').textContent='● CONNECTING';
+    const tk=await api('/tickers');
+    if(!Array.isArray(tk))throw Error('Gate tickers格式错误');
+    const valid=tk.filter(x=>x&&typeof x.contract==='string'&&x.contract.endsWith('_USDT'));
+    pairs=valid.sort((a,b)=>(+b.volume_24h_quote||0)-(+a.volume_24h_quote||0)).slice(0,10).map(x=>[x.contract.replace('_','/'),x.contract]);
+    if(!pairs.length)throw Error('Gate没有USDT合约行情');
+    if(!pairs.some(p=>p[1]===selected))selected=pairs[0][1];
+    tk.forEach(x=>{
+      if(pairs.some(p=>p[1]===x.contract))mkt[x.contract]={
+        last:+x.last||0,change:+x.change_percentage||0,vol:+x.volume_24h_quote||0,
+        high:+x.high_24h||0,low:+x.low_24h||0
+      };
+    });
+    const results=await Promise.allSettled(pairs.map(async p=>[p[1],await getBars(p[1])]));
+    results.forEach(r=>{if(r.status==='fulfilled')bars[r.value[0]]=r.value[1]});
+    render();
+    connect();
+    $('#status').textContent='● GATE LIVE';
+  }catch(e){
+    console.error(e);
+    $('#status').textContent='● CONNECTION ERROR';
+    if($('#markets'))$('#markets').innerHTML='<div class="empty">Gate实时行情连接失败 · 点击刷新</div>';
+  }
+}
+function connect(){
+  try{ticker?.close()}catch{}
+  cs.forEach(s=>{try{s.close()}catch{}});
+  cs=[];
+  ticker=new WebSocket(WS);
+  ticker.onopen=()=>ticker.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.tickers',event:'subscribe',payload:pairs.map(p=>p[1])}));
+  ticker.onmessage=e=>{
+    try{
+      let z=JSON.parse(e.data);
+      if(z.channel!=='futures.tickers')return;
+      for(let x of (Array.isArray(z.result)?z.result:[z.result]).filter(Boolean)){
+        if(mkt[x.contract])Object.assign(mkt[x.contract],{
+          last:+x.last||0,change:+x.change_percentage||0,vol:+x.volume_24h_quote||0,
+          high:+x.high_24h||0,low:+x.low_24h||0
+        });
+      }
+      render();
+    }catch(err){console.warn('ticker',err)}
+  };
+  ticker.onerror=()=>$('#status').textContent='● LIVE RECONNECTING';
+  pairs.forEach(p=>{
+    let s=new WebSocket(WS);
+    s.onopen=()=>s.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[$('#tf').value,p[1]]}));
+    s.onmessage=e=>{
+      try{
+        let z=JSON.parse(e.data),r=z.result;
+        if(z.channel!=='futures.candlesticks'||!r)return;
+        r=Array.isArray(r)?r[0]:r;
+        if(!r)return;
+        let v=Array.isArray(r)?{t:+r[0],o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:+r.t,o:+r.o,h:+r.h,l:+r.l,c:+r.c};
+        if(!v.t||!v.c)return;
+        let a=bars[p[1]]||[],i=a.findIndex(q=>q.t===v.t);
+        if(i>=0)a[i]=v;else a.push(v);
+        bars[p[1]]=a.filter(q=>q.t).slice(-120);
+        if(p[1]===selected)render();
+      }catch(err){console.warn('candle',err)}
+    };
+    cs.push(s);
+  });
+}
 function ema(a,n){if(!a.length)return 0;let k=2/(n+1),v=a[0];for(let i=1;i<a.length;i++)v=a[i]*k+v*(1-k);return v}
 function rsi(a,n=14){if(a.length<=n)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];d>0?g+=d:l-=d}return l?100-100/(1+g/l):100}
 function sig(a){if(a.length<25)return['WAIT','K线不足'];let c=a.map(x=>x.c),e9=ema(c.slice(-40),9),e21=ema(c.slice(-40),21),r=rsi(c);return e9>e21&&r<70?['LONG','EMA9 > EMA21 · RSI '+r.toFixed(1)]:e9<e21&&r>30?['SHORT','EMA9 < EMA21 · RSI '+r.toFixed(1)]:['WAIT','等待趋势确认']}
