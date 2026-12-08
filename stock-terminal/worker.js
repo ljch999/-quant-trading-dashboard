@@ -93,7 +93,7 @@ q.reverseConfirmed=q.side!=="WAIT"&&q.score>=74&&(q.text.includes("趋势跟随"
 s.decision=q.side;
 const active=s.positions[0];
 const positionCount=s.positions.length;
-const modeName=q.text.match(/短线|中线|长线/)?.[0]||"多周期";
+const modeName="短线";
 const strategyName=q.text.match(/趋势跟随|突破|动量|均值回归/)?.[0]||"自适应多策略";
 if(active){
  const same=q.side===active.side;
