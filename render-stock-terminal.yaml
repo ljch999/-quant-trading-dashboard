@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: jiacheng-ai-stock-terminal
+    runtime: node
+    rootDir: stock-terminal
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
+    region: singapore
+    autoDeploy: true
+    envVars: []
