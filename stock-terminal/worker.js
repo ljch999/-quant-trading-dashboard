@@ -87,7 +87,8 @@ async function tick(){
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),a=h1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h4c=h4.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),d1c=d1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(a.length<60||b.length<40||c.length<35||h4c.length<30||d1c.length<30){s.analysis=[{name:"实时行情",score:null,detail:"正在等待足够的多周期K线数据"},{name:"数据进度",score:null,detail:"5m "+c.length+" · 15m "+b.length+" · 30m "+m.length+" · 1h "+a.length+" · 4h "+h4c.length+" · 1D "+d1c.length},{name:"连接状态",score:null,detail:"单周期请求超时不会再卡死，系统会继续重试"}];s.decision="WAIT";s.decisionText="正在收集多周期行情数据";await save();return}
  let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);// 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。
 // 强反转确认：新方向评分足够高且来自趋势跟随/突破，普通回调不直接反手。
-q.reverseConfirmed=q.side!=="WAIT"&&q.score>=74&&(q.text.includes("趋势跟随")||q.text.includes("突破"));\ns.decision=q.side;
+q.reverseConfirmed=q.side!=="WAIT"&&q.score>=74&&(q.text.includes("趋势跟随")||q.text.includes("突破"));
+s.decision=q.side;
 const active=s.positions[0];
 const positionCount=s.positions.length;
 const modeName=q.text.match(/短线|中线|长线/)?.[0]||"多周期";
