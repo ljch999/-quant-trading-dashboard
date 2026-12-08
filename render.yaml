@@ -18,3 +18,24 @@ services:
         sync: false
       - key: OPENAI_MODEL
         value: gpt-6.2-astra
+
+  - type: keyvalue
+    name: jiacheng-btc-automation-state
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+  - type: worker
+    name: jiacheng-btc-automation-worker
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: stock-terminal
+    buildCommand: npm install
+    startCommand: npm run worker
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          name: jiacheng-btc-automation-state
+          type: keyvalue
+          property: connectionString
