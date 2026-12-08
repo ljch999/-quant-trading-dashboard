@@ -21,7 +21,8 @@ function scanTop(){let out=pairs.map(p=>{let q=quantScore(bars[p[1]]||[]);return
 function updateQuant(){let s=$('#tradeSymbol')?.value,a=bars[s]||[];if(!a.length)return;let q=quantSignal(a),e=$('#signal');if(e){e.textContent=q.side==='LONG'?'做多':q.side==='SHORT'?'做空':'观望';e.className=q.side==='LONG'?'up':q.side==='SHORT'?'down':'';$('#signalReason').textContent=q.reason;updateIndicators();scanTop()}}
 function fillTradeSymbols(){let s=$('#tradeSymbol'),old=s.value;s.innerHTML=pairs.map(p=>'<option value="'+p[1]+'">'+p[0]+'</option>').join('');if(pairs.some(p=>p[1]===old))s.value=old;updateQuant()}
 function price(){return mkt[$('#tradeSymbol').value]?.last||0}
-function openTrade(){let s=$('#tradeSymbol').value,p=price(),n=+$('#notional').value,l=+$('#leverage').value,tp=+$('#tp').value,sl=+$('#sl').value;if(!p||n<=0||l<1||l>100)return msg('杠杆必须在 1x～100x。');let margin=n/l;if(margin>available())return msg('可用保证金不足。');if(sim.positions.some(x=>x.symbol===s))return msg('同一币种已有模拟仓位。');sim.positions.push({id:Date.now(),symbol:s,side,entry:p,notional:n,leverage:l,tp,sl,margin});sim.orders.unshift({time:new Date().toLocaleString(),type:side==='long'?'OPEN LONG':'OPEN SHORT',symbol:s,price:p,notional:n});save();msg('模拟开仓成功：'+(side==='long'?'多':'空')+' @ '+fmt(p,6));renderSim()}
+function autoLeverage(symbol,priceNow){let a=bars[symbol]||[],v=priceNow?atr(a,14)/priceNow*100:0;if(!v)return 5;let stop=Math.max(.35,Math.min(2.5,v*1.5));return Math.max(1,Math.min(100,Math.floor(8/stop)))}
+function openTrade(){let s=$('#tradeSymbol').value,p=price(),n=+$('#notional').value,lv=$('#leverage').value,l=lv==='auto'?autoLeverage(s,p):+lv,tp=+$('#tp').value,sl=+$('#sl').value;if(!p||n<=0||l<1||l>100)return msg('杠杆必须在 1x～100x。');let margin=n/l;if(margin>available())return msg('可用保证金不足。');if(sim.positions.some(x=>x.symbol===s))return msg('同一币种已有模拟仓位。');sim.positions.push({id:Date.now(),symbol:s,side,entry:p,notional:n,leverage:l,tp,sl,margin});sim.orders.unshift({time:new Date().toLocaleString(),type:side==='long'?'OPEN LONG':'OPEN SHORT',symbol:s,price:p,notional:n});save();msg('模拟开仓成功：'+(side==='long'?'多':'空')+' @ '+fmt(p,6));renderSim()}
 function pnlPos(x){let p=mkt[x.symbol]?.last||x.entry;return (x.side==='long'?p-x.entry:x.entry-p)/x.entry*x.notional}
 function available(){return sim.balance-sim.positions.reduce((a,x)=>a+x.margin,0)}
 function closeTrade(id){let i=sim.positions.findIndex(x=>x.id===id);if(i<0)return;let x=sim.positions[i],p=mkt[x.symbol]?.last||x.entry,g=pnlPos(x);sim.balance+=g;sim.orders.unshift({time:new Date().toLocaleString(),type:'CLOSE '+x.side.toUpperCase(),symbol:x.symbol,price:p,pnl:g});sim.positions.splice(i,1);save();msg('模拟平仓：'+(g>=0?'+':'')+fmt(g,2)+' USDT');renderSim()}
@@ -33,6 +34,7 @@ $('#openTrade').onclick=openTrade;$('#runBacktest').onclick=runBacktest;$('#scan
 // ===== AI AUTO PAPER AGENT =====
 let aiTimer=null,aiOn=localStorage.getItem('aiAuto')==='1',aiLastTrade=0,aiDayStart=sim.balance,aiDayKey=new Date().toLocaleDateString();
 function aiConfig(){return{risk:+$('#aiRisk')?.value||1,daily:+$('#aiDaily')?.value||3,max:+$('#aiMaxPos')?.value||2,mode:$('#aiMode')?.value||'auto'}}
+function aiAutoLeverage(p){let v=p.price?((p.atr||0)/p.price*100):1;let stop=Math.max(.35,Math.min(2.5,v*1.5));return Math.max(1,Math.min(100,Math.floor(8/stop)))}
 function aiResetDay(){let k=new Date().toLocaleDateString();if(k!==aiDayKey){aiDayKey=k;aiDayStart=sim.balance}}
 function aiDailyLoss(){return Math.max(0,(aiDayStart-sim.balance)/Math.max(1,aiDayStart)*100)}
 function aiPick(){
@@ -53,11 +55,11 @@ function aiDecision(){
   if(sim.positions.length>=cfg.max)return{action:'HOLD',reason:'达到最大持仓 '+cfg.max};
   if(!p)return{action:'WAIT',reason:'TOP 10 暂无足够强的信号'};
   let dir=p.score>0?'LONG':'SHORT';
-  return{action:dir,p,reason:'综合评分 '+p.score+' · '+(p.raw.side==='LONG'?'趋势偏多':p.raw.side==='SHORT'?'趋势偏空':'信号混合')};
+  return{action:dir,p,leverage:aiAutoLeverage(p),reason:'综合评分 '+p.score+' · 自动杠杆 '+aiAutoLeverage(p)+'x · '+(p.raw.side==='LONG'?'趋势偏多':p.raw.side==='SHORT'?'趋势偏空':'信号混合')};
 }
 function aiOpen(d){
   if(!d.p||sim.positions.some(x=>x.symbol===d.p.symbol))return false;
-  let cfg=aiConfig(),p=d.p.price,lev=5;
+  let cfg=aiConfig(),p=d.p.price,lev=aiAutoLeverage(d.p);
   let riskCash=Math.max(1,sim.balance*cfg.risk/100),stopPct=Math.max(.35,Math.min(2.5,(d.p.atr/p)*100*1.5));
   let notional=Math.max(10,Math.min(sim.balance*0.25,riskCash/(stopPct/100)));
   let margin=notional/lev;if(margin>available())return false;
@@ -73,7 +75,7 @@ function aiRender(d){
   $('#aiDecision').className=d.action==='LONG'?'up':d.action==='SHORT'?'down':d.action==='STOP'?'down':'';
   $('#aiReason').textContent=d.reason||'';
   $('#aiSymbol').textContent=d.p?.name||'--';
-  $('#aiScore').textContent=d.p?'评分 '+d.p.score:'评分 --';
+  $('#aiScore').textContent=d.p?'评分 '+d.p.score+' · 杠杆 '+(d.leverage||aiAutoLeverage(d.p))+'x':'评分 -- · 杠杆 --';
   $('#aiExec').textContent=aiOn?'AI RUNNING · SIM ONLY':'SIM ONLY · OFF';
   let cd=Math.max(0,(+$('#cooldown')?.value||60)*1000-(Date.now()-aiLastTrade));
   $('#aiCooldown').textContent=cd>0?'冷却 '+Math.ceil(cd/1000)+'s':'可执行';
