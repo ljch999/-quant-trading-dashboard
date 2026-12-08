@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>佳成 BTC 趋势回踩量化</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>佳成 BTC 全自动择优量化</title><link rel="stylesheet" href="/style.css"></head>
 <body>
 <header class="top"><div class="brand">佳成量化</div><div class="title"><b>BTCUSDT</b><span>永续</span><em id="change">--</em></div><div class="live"><i></i>Gate实时</div></header>
 <div class="pricebar"><strong id="price">--</strong><span id="mark">标记 --</span><span id="status">连接中</span></div>
@@ -7,20 +7,20 @@
 <main>
 <section class="chart card"><div class="charthead"><b>BTC/USDT 永续</b><span id="chartInfo">--</span></div><canvas id="chart"></canvas></section>
 <section class="quant card">
-<div class="strategy-title"><div class="auto-trade"><b id="autoState">自动化交易已关闭</b><span id="autoDetail">开启后策略自主决定开仓、平仓、止损、止盈，可同时持有多空多个模拟仓位。</span></div></div><div class="strategy-title"><div><small>唯一策略</small><h2>BTC 趋势回踩增强版</h2><p>1H趋势 → 15M动量 → 5M回踩/突破确认 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
+<div class="strategy-title"><div class="auto-trade"><b id="autoState">自动化交易已关闭</b><span id="autoDetail">开启后策略自主决定开仓、平仓、止损、止盈，可同时持有多空多个模拟仓位。</span></div></div><div class="strategy-title"><div><small>AI自动择优</small><h2>BTC 全策略自动选择</h2><p>趋势回踩 · 趋势突破 · 趋势跟随 → 实时评分择优 → ATR动态风控</p></div><div class="signalbox"><small>当前信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div></div>
 <div class="strategy-grid">
 <div><b>① 1H趋势</b><span id="s1">等待数据</span></div>
 <div><b>② 15M确认</b><span id="s2">等待数据</span></div>
 <div><b>③ 5M入场</b><span id="s3">等待数据</span></div>
 <div><b>④ ATR风控</b><span id="s4">等待数据</span></div>
 </div>
-<div class="qrule">做多：1H EMA20&gt;EMA50 + 15M EMA9&gt;EMA21/MACD/RSI确认 + 5M EMA21回踩收回并放量；做空完全反向。止损=1.2×ATR，TP1=1.5×ATR，TP2=2.2×ATR，盈利达到1R后保护成本。</div>
+<div class="qrule">系统自动比较趋势回踩、趋势突破、趋势跟随等信号，实时选择当前评分最高且风险条件合格的方向；多空自动判断，自动选择杠杆、止损、止盈和反转平仓。目标是提高风险收益比，不保证盈利。</div>
 <div class="trade"><div class="auto-control"><button id="autoRun">启动自动化交易</button><div><b id="runState">手动模式</b><span id="runDetail">开启后策略持续运行并自动管理仓位</span></div></div>
 <div class="lev"><span>模拟杠杆</span><div id="levs"><button data-l="1">1x</button><button data-l="5">5x</button><button data-l="10" class="active">10x</button><button data-l="20">20x</button><button data-l="50">50x</button><button data-l="100">100x</button></div></div>
 <div class="margin"><span>每次保证金</span><input id="margin" type="number" min="1" value="100"><b>USDT</b></div>
 <label class="auto"><input id="auto" type="checkbox" checked> 允许策略自动开仓</label>
 <div class="actions"><button id="close">全部模拟平仓</button></div>
-<div id="position" class="position">空仓 · 等待唯一策略信号</div>
+<div id="position" class="position">空仓 · 等待自动择优信号</div>
 </div>
 <div class="account"><span>模拟权益 <b id="equity">$10,000</b></span><span>已实现PnL <b id="pnl">$0</b></span><span>胜率 <b id="win">0%</b></span><span>回撤 <b id="dd">0%</b></span></div>
 <div class="orders"><div class="orderhead"><b>策略成交</b><span id="count">0</span></div><div id="orderList"></div></div>
