@@ -6,6 +6,8 @@ const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
 let marketData={};
 let contractCache={};
+let accountSnapshot=null;
+let leverageSnapshot=3;
 let balance=Number(localStorage.getItem('qt_balance'))||1000;
 let paperPositions=JSON.parse(localStorage.getItem('qt_positions')||'[]');
 
@@ -29,7 +31,7 @@ function renderAccount(){
     const m=marketData[p.symbol];
     if(m&&p.entry>0){
       const move=p.side==='做多'?(m.mark-p.entry)/p.entry:(p.entry-m.mark)/p.entry;
-      unreal+=move*(Number(p.margin)||0)*3;
+      unreal+=move*(Number(p.margin)||0)*(Number(p.leverage)||3);
     }
   });
   $('#marginUsed').textContent='$'+used.toFixed(2);
@@ -82,6 +84,34 @@ function rsi(values,n=14){
   }
   return out;
 }
+\nfunction checkPaperRisk(){
+  let changed=false;
+  paperPositions=paperPositions.filter(p=>{
+    const m=marketData[p.symbol];
+    if(!m)return true;
+    const entry=Number(p.entry)||0;
+    const move=p.side==='做多'?(m.mark-entry)/entry:(entry-m.mark)/entry;
+    const sl=Number(p.stopLoss)||0,tp=Number(p.takeProfit)||0;
+    const hitSL=sl>0 && move<=-sl/100;
+    const hitTP=tp>0 && move>=tp/100;
+    if(hitSL||hitTP){
+      const pnl=move*(Number(p.margin)||0)*(Number(p.leverage)||3);
+      balance+=Number(p.margin)||0;
+      balance+=pnl;
+      changed=true;
+      const row=document.createElement('div'); row.className='orderrow';
+      row.innerHTML='<span>'+p.symbol+' · '+(hitTP?'止盈':'止损')+'</span><b>'+(pnl>=0?'+':'')+'$'+pnl.toFixed(2)+'</b>';
+      $('#orders').prepend(row);
+      return false;
+    }
+    return true;
+  });
+  if(changed){
+    localStorage.setItem('qt_balance',balance.toFixed(8));
+    localStorage.setItem('qt_positions',JSON.stringify(paperPositions));
+    renderAccount();
+  }
+}
 function runStrategy(candles,strategy,lev,fee){
   const close=candles.map(x=>x.close),ef=ema(close,12),es=ema(close,26),rs=rsi(close,14);
   let cash=Number($('#capital').value)||1000,pos=0,entry=0,wins=0,trades=0,gw=0,gl=0;
@@ -120,7 +150,7 @@ async function backtest(){
     if(candles.length<50)throw new Error('K线数量不足');
     let contract=contractCache[symbol];
     if(!contract){contract=await gate(FUTURES+'/contracts/'+symbol);contractCache[symbol]=contract;}
-    const maxLev=Math.max(1,+contract.leverage_max||20),actualLev=Math.min(lev,maxLev);
+    const maxLev=Math.max(1,+contract.leverage_max||20),actualLev=Math.min(lev,maxLev); leverageSnapshot=actualLev;
     const fee=+contract.taker_fee_rate||0.0006,maintenance=+contract.maintenance_rate||0.005;
     const result=runStrategy(candles,$('#strategy').value,actualLev,fee);
     let funding=+contract.funding_rate||0;
@@ -153,7 +183,7 @@ $('#order').onclick=()=>{
   const qty=Number($('#qty').value)||0;if(qty<=0)return;
   const symbol=$('#symbol').value,m=marketData[symbol],entry=m?.mark||m?.last||0,margin=qty*0.01;
   if(margin>balance)return;
-  const position={symbol,side:$('#side').value,qty,entry,margin,openedAt:Date.now()};
+  const position={symbol,side:$('#side').value,qty,entry,margin,leverage:leverageSnapshot,stopLoss:Number($('#sl').value)||0,takeProfit:Number($('#tp').value)||0,openedAt:Date.now()};
   paperPositions.push(position);balance-=margin;
   localStorage.setItem('qt_balance',balance);localStorage.setItem('qt_positions',JSON.stringify(paperPositions));
   const row=document.createElement('div');row.className='orderrow';row.innerHTML='<span>'+symbol+' · '+position.side+'</span><span>$'+qty.toFixed(2)+'</span>';$('#orders').prepend(row);
@@ -165,4 +195,4 @@ $('#reset').onclick=()=>{
 };
 window.addEventListener('resize',()=>{if($('#stats').children.length)backtest();});
 loadMarkets();loadBackendStatus();backtest();
-setInterval(loadMarkets,10000);setInterval(loadBackendStatus,30000);setInterval(renderAccount,2000);
+setInterval(loadMarkets,10000);setInterval(loadBackendStatus,30000);setInterval(()=>{renderAccount();checkPaperRisk();},2000);
