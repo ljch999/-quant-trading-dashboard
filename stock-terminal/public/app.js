@@ -17,12 +17,30 @@ async function renderMarketPage(){
   $('marketTable').querySelectorAll('tr').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')});
  }catch(e){ $('marketTable').innerHTML=demo.map(x=>'<tr data-code="'+x[0]+'"><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td><td class="up">+'+x[3]+'%</td><td>'+x[4]+'</td></tr>').join('') }
 }
-function renderWatch(){let e=$('watchList');e.innerHTML=watch.length?watch.map(c=>'<div class="watch-row" data-code="'+c+'"><b>'+c+'</b><span>实时行情</span><button>查看</button></div>').join(''):'<div class="empty">暂无自选股，打开个股后点击“☆ 自选”。</div>';e.querySelectorAll('.watch-row').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')})}
+async function renderWatch(){
+  let e=$('watchList');
+  if(!watch.length){e.innerHTML='<div class="empty">暂无自选股，打开个股后点击“☆ 自选”。</div>';return}
+  e.innerHTML=watch.map(c=>'<div class="watch-row" data-code="'+c+'"><b>'+c+'</b><span class="watch-price">加载中…</span><button>查看</button></div>').join('');
+  await Promise.all(watch.map(async c=>{try{const d=await get('/api/quote?code='+c),p=Number(d.f170??0),price=d.f43??d.price;const r=e.querySelector('[data-code="'+c+'"] .watch-price');if(r)r.innerHTML='<strong>'+fmt(price)+'</strong> <em class="'+(p>=0?'up':'down')+'">'+(p>=0?'+':'')+num(p)+'%</em>'}catch(err){}}));
+  e.querySelectorAll('.watch-row').forEach(r=>r.onclick=()=>{selectStock(r.dataset.code);switchPage('home')});
+}
 async function news(){try{let d=await get('/api/news'),a=(d.data||d.list||[]).slice(0,12),html=a.map(x=>'<div><small>'+((x.showTime||x.date||'今日')+'').slice(0,16)+'</small>'+((x.title||x.summary||'市场重要资讯').replace(/<[^>]+>/g,''))+'</div>').join('');$('news').innerHTML=html||'暂无资讯';$('newsFull').innerHTML=html||'暂无资讯'}catch(e){$('news').innerHTML='资讯连接中…';$('newsFull').innerHTML='资讯连接中…'}}
 function switchPage(page){document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x.dataset.page===page));if(page==='home'){$('homeView').style.display='block';$('pages').classList.remove('show')}else{$('homeView').style.display='none';$('pages').classList.add('show');$('page-'+page)?.classList.add('show');if(page==='watch')renderWatch();if(page==='market')renderMarketPage();if(page==='news')news()}}
-function doSearch(){let q=$('search').value.trim();if(/^\d{6}$/.test(q)){selectStock(q);switchPage('home');}else{let m=demo.find(x=>x[1].includes(q));if(m){selectStock(m[0]);switchPage('home')}}}
+async function doSearch(){
+  const q=$('search').value.trim(); if(!q)return;
+  if(/^\\d{6}$/.test(q)){selectStock(q);switchPage('home');return}
+  try{
+    const d=await get('/api/search?q='+encodeURIComponent(q));
+    const list=d?.QuotationCodeTable?.Data||d?.data||d?.result||[];
+    const hit=list.find(x=>String(x.Name||x.name||x.f14||'').includes(q))||list[0];
+    const code=hit?.Code||hit?.code||hit?.SecurityCode;
+    if(code){selectStock(String(code).replace(/^(SH|SZ)/i,''));switchPage('home');return}
+  }catch(e){}
+  const m=demo.find(x=>x[1].includes(q)); if(m){selectStock(m[0]);switchPage('home');} else alert('未找到对应股票，请输入6位代码或股票名称');
+}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>switchPage(b.dataset.page)));
 document.querySelectorAll('[data-rank]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-rank]').forEach(x=>x.classList.remove('active'));b.classList.add('active');rank=b.dataset.rank;renderMarketPage()}));
+document.querySelectorAll('.tabs .tab').forEach((b,i)=>b.onclick=()=>{document.querySelectorAll('.tabs .tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');const map=['f3','f6','f8','f7'];rank=map[i];renderMarketPage();switchPage('market')});
 $('searchBtn').onclick=doSearch;$('search').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});$('watchBtn').onclick=addWatch;
 document.querySelectorAll('.period button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.period button').forEach(x=>x.classList.remove('on'));b.classList.add('on');klt=b.dataset.k;draw()});
-renderHot();renderMarketPage();renderWatch();loadMarkets();setInterval(()=>{if(document.getElementById('page-market')?.classList.contains('show'))renderMarketPage()},10000);loadQuote();draw();news();setInterval(loadMarkets,3000);setInterval(loadQuote,5000);window.addEventListener('resize',draw);
+$('sentiment').textContent='计算中';renderHot();renderMarketPage();renderWatch();loadMarkets();setInterval(()=>{if(document.getElementById('page-market')?.classList.contains('show'))renderMarketPage()},10000);loadQuote();draw();news();setInterval(loadMarkets,3000);setInterval(loadQuote,5000);setInterval(()=>{if(document.getElementById('page-watch')?.classList.contains('show'))renderWatch()},8000);window.addEventListener('resize',draw);
