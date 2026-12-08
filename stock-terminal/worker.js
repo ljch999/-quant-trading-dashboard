@@ -175,11 +175,22 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    const trail=price-sideDir*trailDist;
    if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail);
   }
-  p.atr=atrNow;p.score=q.score;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
+  p.atr=atrNow;p.score=q.score;p.strategy=q.evidence?.strategy||p.strategy;p.regime=q.regime||p.regime;p.timeframe=q.evidence?.tf||p.timeframe;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
+  // 持仓不是“买入后不管”：每轮重新分析，行情状态变化就重新评估持仓。
+  const opposite=q.side!==p.side&&q.side!=="WAIT";
+  const scoreDrop=q.score<(p.score||99)-10;
+  const regimeChanged=q.regime&&p.regime&&q.regime!==p.regime;
+  const strategyChanged=q.evidence?.strategy&&p.strategy&&q.evidence.strategy!==p.strategy;
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
   const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
+  if(opposite&&q.score>=72){p.reversalWatch=true;p.reversalReason="新方向评分 "+q.score+" · "+(q.evidence?.strategy||"新策略")+" · "+(q.evidence?.tf||"多周期")}
+  if(!opposite&&q.side===p.side){p.reversalWatch=false}
+  if(scoreDrop||regimeChanged||strategyChanged){
+   p.marketChangedAt=Date.now();
+   p.marketChangedReason=scoreDrop?"原信号强度下降":regimeChanged?"周期/行情状态切换":"主导策略发生变化";
+  }
   const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
-  if(hit||age>holdLimit||trendWeak||reversal)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓时间到期":reversal?"AI强趋势反转平仓":"AI趋势失效平仓")
+  if(hit||age>holdLimit||trendWeak||reversal)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓状态切换":"AI强趋势反转平仓")
  }
  if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
