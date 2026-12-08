@@ -64,12 +64,12 @@ function decide(frames,p){
  modes.sort((a,b)=>b.score-a.score);
  const best=modes[0];
  const analysis=[...modes.slice(0,6).map(x=>({type:"style",name:(x.mode==="short"?"短线":x.mode==="mid"?"中线":"长线")+" "+x.side,score:Math.round(x.score)})),...Object.entries(info).map(([tf,z])=>({type:"tf",name:tf,score:Math.round(z.trend+z.mom+z.vol),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}))].slice(0,12);
- if(!best||best.score<52||!best.best)return{side:"WAIT",score:Math.round(best?.score||0),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
+ if(!best||best.score<52||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会",analysis};
  const runner=modes[1],gap=best.score-runner.score;
- if(gap<2.5&&best.score<66)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
+ if(gap<2.5&&best.score<66)return{side:"WAIT",score:Number(best.score.toFixed(1)),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会",analysis};
  const q=best.best;
  const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
- return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis,evidence:q,regime:best.mode};
+ return{side:q.side,score:Number(best.score.toFixed(1)),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分",analysis,evidence:q,regime:best.mode};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",analysis:[],lastEntry:0,lastResetAt:Date.now()}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
