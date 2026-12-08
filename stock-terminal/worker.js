@@ -184,12 +184,12 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    const trail=price-sideDir*trailDist;
    if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail);
   }
-  const prevRegime=p.regime,prevStrategy=p.strategy;
+  const prevRegime=p.regime,prevStrategy=p.strategy,prevScore=p.score||99;
   p.atr=atrNow;p.score=q.score;p.strategy=q.evidence?.strategy||p.strategy;p.regime=q.marketRegime||p.regime;p.timeframe=q.evidence?.tf||p.timeframe;p.riskReason="ATR "+(atrPct*100).toFixed(2)+"% · 趋势 "+(trendStrength*100).toFixed(0)+"% · 结构 "+(ev.tf||"多周期")+" · RR≥"+rrTarget.toFixed(1);
   // 持仓不是“买入后不管”：每轮重新分析，行情状态变化就重新评估持仓。
   const opposite=q.side!==p.side&&q.side!=="WAIT";
-  const scoreDrop=q.score<(p.score||99)-10;
-  const severeScoreDrop=q.score<(p.score||99)-15;
+  const scoreDrop=q.score<prevScore-10;
+  const severeScoreDrop=q.score<prevScore-15;
   const regimeChanged=q.marketRegime&&prevRegime&&q.marketRegime!==prevRegime;
   const strategyChanged=q.evidence?.strategy&&prevStrategy&&q.evidence.strategy!==prevStrategy;
   const reversal=p.side!==q.side&&q.side!=="WAIT"&&q.reverseConfirmed;
