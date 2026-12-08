@@ -27,9 +27,28 @@ function decide(frames,p){
   for(const q of [["LONG","趋势跟随",trendLong],["SHORT","趋势跟随",trendShort],["LONG","突破",breakoutLong],["SHORT","突破",breakoutShort],["LONG","动量",momentumLong],["SHORT","动量",momentumShort],["LONG","均值回归",meanLong],["SHORT","均值回归",meanShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr});
  }
  const scoreMode=(mode,side)=>{
-  let total=0,w=0,agree=0;
-  for(const tf of groups[mode]){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const s=z.bull=== (side==="LONG") ? z.trend+z.mom+z.vol+20 : z.bear=== (side==="SHORT") ? z.trend+z.mom+z.vol+20 : 0;total+=s*ww;if((side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear))agree+=ww}
-  return w?clamp(total/w*1.15+agree/w*18,0,99):0;
+  let total=0,w=0,agree=0,quality=0,stretch=0;
+  for(const tf of groups[mode]){
+   const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;
+   const aligned=(side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear);
+   const direction=aligned?(z.trend+z.mom+z.vol+20):0;
+   total+=direction*ww;if(aligned)agree+=ww;
+   // 大周期不能只因为 EMA 同向就长期满分：加入趋势质量与位置惩罚。
+   const rsiStretch=side==="LONG"?Math.max(0,z.rsi-62):Math.max(0,38-z.rsi);
+   const extreme=clamp(rsiStretch*1.15,0,18);
+   const priceStretch=side==="LONG"?Math.max(0,(z.above?z.trend:0)-18):Math.max(0,(z.below?z.trend:0)-18);
+   stretch+=Math.min(18,extreme+priceStretch*.35)*ww;
+   quality+=clamp(z.trend*.8+z.mom*.55+z.vol*.35,0,32)*ww;
+  }
+  if(!w)return 0;
+  const agreement=agree/w;
+  const base=total/w;
+  const qualityAvg=quality/w;
+  const stretchPenalty=stretch/w;
+  // 只有多周期真正一致且质量足够高才进入 90+；99 仅保留给极端强一致行情。
+  const raw=base*.48+agreement*24+qualityAvg*.48-stretchPenalty;
+  const confidence=clamp((agreement-.5)*28,0,14);
+  return clamp(raw+confidence,0,99);
  };
  const modes=[];
  for(const mode of ["short","mid","long"])for(const side of ["LONG","SHORT"]){
