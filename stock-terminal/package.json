@@ -1,6 +1,1 @@
-{
-  "name":"jiacheng-stock-terminal",
-  "version":"1.0.0",
-  "private":true,
-  "scripts":{"start":"node server.js"}
-}
+{"name":"jiacheng-gate-btc-quant","version":"2.0.0","private":true,"scripts":{"start":"node server.js"}}
