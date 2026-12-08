@@ -10,6 +10,8 @@ const BASE=(process.env.GATE_BASE_URL||'https://api.gateio.ws/api/v4').replace(/
 const KEY=process.env.GATE_API_KEY;
 const SECRET=process.env.GATE_API_SECRET;
 const LIVE=process.env.GATE_LIVE_TRADING==='true';
+const OPENAI_KEY=process.env.OPENAI_API_KEY;
+const OPENAI_MODEL=process.env.OPENAI_MODEL||'gpt-6.2-astra';
 const FRONTEND=path.resolve(process.cwd(),'..');
 
 app.use(express.static(FRONTEND));
@@ -63,7 +65,45 @@ app.get('/api/gate/candlesticks',async(req,res)=>{
   }catch(e){res.status(502).json({ok:false,error:safeError(e)})}
 });
 
-app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),mode:LIVE?'LIVE':'PAPER'}));
+app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),aiConfigured:Boolean(OPENAI_KEY),aiModel:OPENAI_MODEL,mode:LIVE?'LIVE':'PAPER'}));
+
+app.post('/api/ai/analyze',async(req,res)=>{
+  if(!OPENAI_KEY) return res.status(503).json({ok:false,error:'OPENAI_API_KEY is not configured on the server'});
+  try{
+    const body=req.body||{};
+    const market=Array.isArray(body.market)?body.market.slice(0,10):[];
+    const positions=Array.isArray(body.positions)?body.positions.slice(0,5):[];
+    const risk=Math.max(.1,Math.min(5,Number(body.risk)||1));
+    const daily=Math.max(.5,Math.min(20,Number(body.daily)||3));
+    const prompt=[
+      '你是一个高级量化交易决策模型。你正在分析 Gate USDT 永续合约模拟盘。',
+      '目标是寻找高质量机会并尽量提高风险调整后收益，不保证盈利。只能基于给出的数据做判断。',
+      '当前账户风险设置：单笔风险 '+risk+'%，最大日亏损 '+daily+'%。',
+      '只允许从给出的 TOP 10 标的中选择。弱信号必须 WAIT。',
+      '输出必须是严格 JSON，不要 Markdown，不要额外文字。',
+      'JSON格式：{"action":"LONG|SHORT|WAIT","symbol":"BTC_USDT或空","confidence":0-100,"leverage":1-100,"riskPct":0.1-5,"tpPct":0.1-10,"slPct":0.1-5,"strategy":"趋势|动量|突破|均值回归|综合","reason":"简短中文理由"}',
+      '要求：杠杆随信号强度和波动率调整；波动率突然升高时降低杠杆；置信度低于70优先WAIT；不要为了交易而交易。',
+      '市场数据：'+JSON.stringify(market),
+      '当前模拟持仓：'+JSON.stringify(positions)
+    ].join('\n');
+    const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+OPENAI_KEY},body:JSON.stringify({model:OPENAI_MODEL,input:prompt,max_output_tokens:500})});
+    const raw=await response.text();
+    if(!response.ok) return res.status(502).json({ok:false,error:'OpenAI API '+response.status,detail:raw.slice(0,500)});
+    let data;try{data=JSON.parse(raw)}catch{data={}};
+    const text=String(data.output_text||'').trim();
+    let decision;try{decision=JSON.parse(text)}catch{
+      const m=text.match(/\{[\s\S]*\}/); if(m) decision=JSON.parse(m[0]);
+    }
+    if(!decision) throw new Error('AI returned invalid JSON');
+    decision.action=['LONG','SHORT','WAIT'].includes(decision.action)?decision.action:'WAIT';
+    decision.confidence=Math.max(0,Math.min(100,Number(decision.confidence)||0));
+    decision.leverage=Math.max(1,Math.min(100,Math.round(Number(decision.leverage)||1)));
+    decision.riskPct=Math.max(.1,Math.min(5,Number(decision.riskPct)||risk));
+    decision.tpPct=Math.max(.1,Math.min(10,Number(decision.tpPct)||1));
+    decision.slPct=Math.max(.1,Math.min(5,Number(decision.slPct)||.5));
+    res.json({ok:true,model:OPENAI_MODEL,decision});
+  }catch(e){res.status(500).json({ok:false,error:safeError(e)})}
+});
 
 app.get('/api/gate/account',async(req,res)=>{
   try{res.json(await gatePrivate('GET','/futures/usdt/accounts'))}
