@@ -199,9 +199,9 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
    p.marketChangedReason=scoreDrop?"原信号强度下降":regimeChanged?"周期/行情状态切换":"主导策略发生变化";
   }
   const adaptiveSwitch=severeScoreDrop||(regimeChanged&&q.score<68)||(strategyChanged&&q.score<66);
-  const marketChangeExit=adaptiveSwitch&&!hit&&!reversal;
 
   const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
+  const marketChangeExit=adaptiveSwitch&&!hit&&!reversal;
   if(hit||age>holdLimit||trendWeak||reversal||marketChangeExit)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓状态切换":reversal?"AI强趋势反转平仓":marketChangeExit?"AI行情变化切换":"AI趋势信号减弱")
  }
  if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
