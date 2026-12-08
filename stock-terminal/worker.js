@@ -39,9 +39,9 @@ function decide(frames,p){
  }
  modes.sort((a,b)=>b.score-a.score);
  const best=modes[0];
- if(!best||best.score<58||!best.best)return{side:"WAIT",score:0,at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线暂未形成足够优势，等待"};
+ if(!best||best.score<52||!best.best)return{side:"WAIT",score:Math.round(best?.score||0),at:info["5m"]?.atr||info["15m"]?.atr||0,text:"自适应扫描：短线/中线/长线优势不足，继续寻找机会"};
  const runner=modes[1],gap=best.score-runner.score;
- if(gap<4&&best.score<72)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会"};
+ if(gap<2.5&&best.score<66)return{side:"WAIT",score:Math.round(best.score),at:best.best.atr,text:"自适应扫描：多种周期优势接近，等待更明确机会"};
  const q=best.best;
  const regime=best.mode==="short"?"短线":best.mode==="mid"?"中线":"长线";
  return{side:q.side,score:Math.round(best.score),at:q.atr,text:"动态择优："+regime+" · "+q.tf+" · "+q.strategy+" · "+q.side+" · 市场状态/趋势/动量/波动/突破综合评分"};
