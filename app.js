@@ -1,6 +1,8 @@
 const API='https://api.gateio.ws/api/v4';
 const BACKEND='https://quant-trading-dashboard-ivx5.onrender.com';
 const FUTURES='/futures/usdt';
+const WS='wss://fx-ws.gateio.ws/v4/ws/usdt';
+let marketWs=null;
 const pairs=[['BTC/USDT','BTC_USDT'],['ETH/USDT','ETH_USDT'],['SOL/USDT','SOL_USDT'],['BNB/USDT','BNB_USDT'],['XRP/USDT','XRP_USDT'],['DOGE/USDT','DOGE_USDT'],['ADA/USDT','ADA_USDT'],['AVAX/USDT','AVAX_USDT'],['LINK/USDT','LINK_USDT'],['DOT/USDT','DOT_USDT'],['TRX/USDT','TRX_USDT'],['LTC/USDT','LTC_USDT'],['SUI/USDT','SUI_USDT'],['APT/USDT','APT_USDT'],['PEPE/USDT','PEPE_USDT']];
 const $=s=>document.querySelector(s);
 const status=$('#dataStatus');
@@ -12,6 +14,32 @@ let leverageSnapshot=3;
 let balance=Number(localStorage.getItem('qt_balance'))||1000;
 let paperPositions=JSON.parse(localStorage.getItem('qt_positions')||'[]');
 
+function connectMarketWs(){
+  try{
+    marketWs=new WebSocket(WS);
+    marketWs.onopen=()=>{
+      marketWs.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.tickers',event:'subscribe',payload:pairs.map(x=>x[1])}));
+    };
+    marketWs.onmessage=e=>{
+      try{
+        const m=JSON.parse(e.data); if(m.event!=='update'||!Array.isArray(m.result)) return;
+        m.result.forEach(t=>{
+          const pair=pairs.find(x=>x[1]===t.contract); if(!pair) return;
+          marketData[pair[0]]={name:pair[0],symbol:pair[1],last:+t.last||0,change:+t.change_percentage||0,funding:+t.funding_rate||0,mark:+t.mark_price||0};
+        });
+        renderMarkets(); renderAccount();
+        status.textContent='Gate 实时行情 · WebSocket · '+new Date().toLocaleTimeString();
+      }catch{}
+    };
+    marketWs.onclose=()=>setTimeout(connectMarketWs,2000);
+    marketWs.onerror=()=>{try{marketWs.close()}catch{}};
+  }catch{setTimeout(connectMarketWs,2000)}
+}
+function renderMarkets(){
+  const rows=Object.values(marketData).filter(x=>x.last);
+  if(!rows.length) return;
+  $('#markets').innerHTML=rows.map(x=>'<div class="market"><strong>'+x.name+'</strong><span class="'+(x.change>=0?'up':'down')+'">'+(x.change>=0?'▲':'▼')+' '+Math.abs(x.change).toFixed(2)+'%</span><div class="price">$ '+x.last.toLocaleString()+'</div><span class="muted">Gate USDT 永续 · 资金费率 '+(x.funding*100).toFixed(4)+'% · 标记价 '+x.mark.toLocaleString()+'</span></div>').join('');
+}
 async function gate(path){
   const r=await fetch(API+path,{headers:{Accept:'application/json'}});
   if(!r.ok) throw new Error('Gate API '+r.status);
@@ -84,7 +112,8 @@ async function loadMarkets(){
     }));
     marketData=Object.fromEntries(rows.map(x=>[x.name,x]));
     $('#markets').innerHTML=rows.map(x=>'<div class="market"><strong>'+x.name+'</strong><span class="'+(x.change>=0?'up':'down')+'">'+(x.change>=0?'▲':'▼')+' '+Math.abs(x.change).toFixed(2)+'%</span><div class="price">$ '+x.last.toLocaleString()+'</div><span class="muted">Gate USDT 永续 · 资金费率 '+(x.funding*100).toFixed(4)+'% · 标记价 '+x.mark.toLocaleString()+'</span></div>').join('');
-    status.textContent='Gate 行情已连接 · '+new Date().toLocaleTimeString();
+    renderMarkets();
+    status.textContent='Gate 行情已连接 · WebSocket实时推送';
     renderAccount();
   }catch(e){
     status.textContent='Gate 行情连接失败，请检查网络/CORS';
@@ -233,8 +262,7 @@ $('#reset').onclick=()=>{
   balance=1000;paperPositions=[];savePaper();$('#orders').innerHTML='';renderAccount();
 };
 window.addEventListener('resize',()=>{if($('#stats').children.length)backtest();});
-loadMarkets();loadBackendStatus();backtest();
-setInterval(loadMarkets,1000);
+loadMarkets();connectMarketWs();loadBackendStatus();backtest();
 setInterval(loadBackendStatus,30000);
 setInterval(()=>{if(LIVE_STATUS)loadPrivateAccount();},15000);
 setInterval(()=>{renderAccount();checkPaperRisk();},2000);
