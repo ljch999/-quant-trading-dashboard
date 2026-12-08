@@ -16,6 +16,21 @@
 <div class="kline-wrap"><canvas id="kline"></canvas></div>
 </section>
 
+<section class="panel quant-workbench">
+<div class="panel-head"><div><h2>量化工作台</h2><span class="muted">趋势 + 动量 + 波动率 + 资金费率 + 持仓量 · 实时计算</span></div><button id="analyze">分析当前币种</button></div>
+<div class="stats" id="quantStats">
+<div class="stat"><small>综合评分</small><b id="qScore">--</b></div>
+<div class="stat"><small>趋势</small><b id="qTrend">--</b></div>
+<div class="stat"><small>RSI(14)</small><b id="qRsi">--</b></div>
+<div class="stat"><small>MACD</small><b id="qMacd">--</b></div>
+<div class="stat"><small>ATR波动</small><b id="qAtr">--</b></div>
+<div class="stat"><small>资金费率</small><b id="qFunding">--</b></div>
+<div class="stat"><small>持仓量</small><b id="qOi">--</b></div>
+<div class="stat"><small>多空比</small><b id="qLs">--</b></div>
+</div>
+<div class="quant-detail" id="quantDetail">选择币种后点击“分析当前币种”。</div>
+</section>
+
 <section class="panel">
 <div class="panel-head"><div><h2>策略回测实验室</h2><span class="muted" id="dataStatus">Gate 行情连接中…</span></div><button id="run">运行回测</button></div>
 <div class="controls">
