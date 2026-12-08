@@ -24,10 +24,65 @@ async function discoverPairs(){try{const c=await gate(FUTURES+'/contracts');cons
 function connectWS(){try{marketWs=new WebSocket(WS);marketWs.onopen=()=>marketWs.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.tickers',event:'subscribe',payload:pairs.map(x=>x[1])}));marketWs.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.event!=='update'||!Array.isArray(m.result))return;m.result.forEach(t=>{const p=pairs.find(x=>x[1]===t.contract);if(p)marketData[p[0]]={name:p[0],symbol:p[1],last:+t.last||0,mark:+t.mark_price||0,change:+t.change_percentage||0,funding:+t.funding_rate||0}});renderMarkets();renderAccount()}catch{}};marketWs.onclose=()=>setTimeout(connectWS,2500);marketWs.onerror=()=>{try{marketWs.close()}catch{}}}catch{}}
 async function loadMarkets(){try{const tickers=await gate(FUTURES+'/tickers');const bySymbol=Object.fromEntries(tickers.map(t=>[t.contract,t]));const rows=pairs.map(p=>{const t=bySymbol[p[1]]||{};return {name:p[0],symbol:p[1],last:+t.last||0,mark:+t.mark_price||0,change:+t.change_percentage||0,funding:+t.funding_rate||0}}).filter(x=>x.last);marketData=Object.fromEntries(rows.map(x=>[x.name,x]));renderMarkets();$('#dataStatus').textContent='Gate 实时行情 · WebSocket';}catch(e){$('#dataStatus').textContent='Gate 行情连接失败';renderMarkets()}}
 function renderMarkets(){const a=Object.values(marketData).filter(x=>x.last);$('#markets').innerHTML=a.map(x=>'<div class="market"><strong>'+x.name+'</strong><span class="'+(x.change>=0?'up':'down')+'">'+(x.change>=0?'▲':'▼')+' '+Math.abs(x.change).toFixed(2)+'%</span><div class="price">$ '+x.last.toLocaleString()+'</div><span class="muted">资金费 '+(x.funding*100).toFixed(4)+'% · 标记价 '+x.mark.toLocaleString()+'</span></div>').join('')}
-async function loadKline(){try{const symbol=$('#chartSymbol').value,interval=$('#chartInterval').value;klineData=await fetchCandles(symbol,interval,120);drawKline(klineData);connectKlineWS();$('#marketLive').textContent='GATE LIVE · '+new Date().toLocaleTimeString()}catch{}} 
-function connectKlineWS(){try{if(klineWs){try{klineWs.close()}catch{}}const symbol=$('#chartSymbol').value,interval=$('#chartInterval').value;klineWs=new WebSocket(WS);klineWs.onopen=()=>klineWs.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[interval,symbol]}));klineWs.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.event!=='update'||m.channel!=='futures.candlesticks'||!m.result)return;const z=m.result;const row=Array.isArray(z)?z[0]:z;const item={t:+(row.t||row.time||row[0]),open:+(row.o||row.open||row[1]),high:+(row.h||row.high||row[2]),low:+(row.l||row.low||row[3]),close:+(row.c||row.close||row[4]),volume:+(row.v||row.volume||row[5]||0)};if(!item.t||!item.close)return;const i=klineData.findIndex(x=>x.t===item.t);if(i>=0)klineData[i]=item;else{klineData.push(item);klineData=klineData.slice(-120)}drawKline(klineData);$('#marketLive').textContent='GATE LIVE · '+new Date().toLocaleTimeString()}catch{}};klineWs.onclose=()=>{if($('#chartSymbol')?.value===symbol)setTimeout(connectKlineWS,1500)};klineWs.onerror=()=>{try{klineWs.close()}catch{}}}catch{}} 
-function drawKline(cs){const c=$('#kline'),r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=Math.max(300,r.width*d);c.height=Math.max(300,r.height*d);const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);const w=r.width,h=r.height;x.clearRect(0,0,w,h);if(!cs.length)return;const max=Math.max(...cs.map(v=>v.high)),min=Math.min(...cs.map(v=>v.low)),pad=20;const py=v=>pad+(max-v)/(max-min||1)*(h-pad*2);const gap=w/cs.length,cw=Math.max(2,gap*.62);x.strokeStyle='#27334d';x.lineWidth=1;for(let i=1;i<6;i++){x.beginPath();x.moveTo(0,i*h/6);x.lineTo(w,i*h/6);x.stroke()}cs.forEach((v,i)=>{const xx=i*gap+gap/2,yo=py(v.open),yc=py(v.close),yh=py(v.high),yl=py(v.low);x.strokeStyle=v.close>=v.open?'#68e0bd':'#ff7d92';x.fillStyle=x.strokeStyle;x.beginPath();x.moveTo(xx,yh);x.lineTo(xx,yl);x.stroke();const top=Math.min(yo,yc),bh=Math.max(1,Math.abs(yc-yo));x.fillRect(xx-cw/2,top,cw,bh)});const last=cs.at(-1);x.fillStyle='#fff';x.font='12px system-ui';x.fillText('最新 '+last.close.toLocaleString(),10,18)}
-async function fetchCandles(symbol,interval='1h',limit=1000){const d=await gate(FUTURES+'/candlesticks?contract='+symbol+'&interval='+interval+'&limit='+limit);return d.map(x=>({t:+x.t,open:+x.o,high:+x.h,low:+x.l,close:+x.c,volume:+x.v||0})).sort((a,b)=>a.t-b.t)}
+async function loadKline(){
+  const symbol=$('#chartSymbol')?.value||'BTC_USDT';
+  const interval=$('#chartInterval')?.value||'1h';
+  const box=$('#kline');
+  const status=$('#marketLive');
+  if(status) status.textContent='GATE K线加载中…';
+  try{
+    if(klineWs){try{klineWs.close()}catch{};klineWs=null}
+    klineData=await fetchCandles(symbol,interval,120);
+    drawKline(klineData);
+    if(status) status.textContent='GATE K线 · '+symbol.replace('_','/')+' · '+interval;
+    connectKlineWS(symbol,interval);
+  }catch(e){
+    klineData=[];
+    drawKline([]);
+    if(status) status.textContent='K线加载失败';
+    const ctx=box?.getContext('2d');
+    if(ctx){const r=box.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);ctx.fillStyle='#9aa7bd';ctx.font='14px system-ui';ctx.fillText('Gate K线暂时无法加载，请稍后刷新',20,40)}
+  }
+}
+function connectKlineWS(symbol,interval){
+  try{
+    if(klineWs){try{klineWs.close()}catch{}}
+    klineWs=new WebSocket(WS);
+    klineWs.onopen=()=>klineWs.send(JSON.stringify({
+      time:Math.floor(Date.now()/1000),
+      channel:'futures.candlesticks',
+      event:'subscribe',
+      payload:[interval,symbol]
+    }));
+    klineWs.onmessage=e=>{
+      try{
+        const m=JSON.parse(e.data);
+        if(m.event!=='update'||m.channel!=='futures.candlesticks')return;
+        const rows=Array.isArray(m.result)?m.result:[m.result];
+        rows.forEach(row=>{
+          if(!row)return;
+          const item={
+            t:+(row.t||row.time),
+            open:+(row.o||row.open),
+            high:+(row.h||row.high),
+            low:+(row.l||row.low),
+            close:+(row.c||row.close),
+            volume:+(row.v||row.volume||0)
+          };
+          if(!item.t||!item.close)return;
+          const i=klineData.findIndex(x=>x.t===item.t);
+          if(i>=0) klineData[i]=item;
+          else {klineData.push(item);klineData=klineData.slice(-120)}
+          klineData.sort((a,b)=>a.t-b.t);
+        });
+        drawKline(klineData);
+        if(status) status.textContent='GATE K线 LIVE · '+new Date().toLocaleTimeString();
+      }catch{}
+    };
+    klineWs.onclose=()=>{if($('#chartSymbol')?.value===symbol)setTimeout(()=>connectKlineWS(symbol,interval),2000)};
+    klineWs.onerror=()=>{try{klineWs.close()}catch{}};
+  }catch{}
+}
 function strategySide(cs,i,strat){if(strat==='EMA 趋势'){const c=cs.map(x=>x.close),f=ema(c,12),s=ema(c,26);return f[i]>s[i]?1:-1}
 if(strat==='RSI 反转'){const r=rsi(cs.map(x=>x.close));return r[i]<30?1:r[i]>70?-1:0}
 if(strat==='突破策略'){const c=cs.map(x=>x.close),h=Math.max(...c.slice(i-20,i)),l=Math.min(...c.slice(i-20,i));return c[i]>h?1:c[i]<l?-1:0}
