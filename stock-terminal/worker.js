@@ -184,11 +184,15 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const candidateTP=p.side==="LONG"?Math.max(rawTP,rrTP):Math.min(rawTP,rrTP);
 
   if(p.side==="LONG"){
-   p.tp=Math.max(price+atrNow*.55,candidateTP);
+   const tpFloor=p.tp||candidateTP;
+   const extend=(trendStrength>0.62&&confidence>0.58)?price+atrNow*.55:tpFloor;
+   p.tp=Math.max(tpFloor,candidateTP,extend);
    // 止损只能向上收紧；若结构止损已经在盈利区，则允许锁利。
    p.sl=Math.max(p.sl||rawSL,rawSL);
   }else{
-   p.tp=Math.min(price-atrNow*.55,candidateTP);
+   const tpCeil=p.tp||candidateTP;
+   const extend=(trendStrength>0.62&&confidence>0.58)?price-atrNow*.55:tpCeil;
+   p.tp=Math.min(tpCeil,candidateTP,extend);
    p.sl=Math.min(p.sl||rawSL,rawSL);
   }
 
@@ -250,16 +254,17 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  }else if(s.pendingSide!=="WAIT"&&pendingNow-(s.pendingLastAt||0)<=pendingGrace){
   /* 短暂 WAIT/轻微回撤保留确认，避免实时行情抖动反复从零开始。 */
  }else{s.pendingSide="WAIT";s.pendingCount=0;s.pendingLastAt=0;s.pendingBestScore=0}
- const adaptiveEntryReady=q.side!=="WAIT"&&q.score>=dynamicEntryFloor&&s.pendingSide===q.side&&(s.pendingCount>=1||q.score>=82);
- const entryCooldown=clamp(14000-(q.score>=88?6000:0)-(q.score>=78?2500:0)-(q.score>=70?1500:0)-(volatilityPct>.009?2500:0),4500,14000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady){
+ const entryStrength=q.side==="WAIT"?0:q.score>=90?3:q.score>=82?2:q.score>=dynamicEntryFloor?1:0;
+ const adaptiveEntryReady=q.side!=="WAIT"&&entryStrength>0&&s.pendingSide===q.side&&(s.pendingCount>=1||entryStrength>=2);
+ const entryCooldown=clamp(12000-(q.score>=90?5500:0)-(q.score>=82?3000:0)-(q.score>=72?1500:0)-(volatilityPct>.009?1800:0),3500,12000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const oppositePositions=s.positions.filter(p=>p.side!==q.side);
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*.9995:price<=avg*1.0005);
   const lastSame=same.at(-1),newStrategy=q.evidence?.strategy||"";
   const strategyChanged=!lastSame||lastSame.strategy!==newStrategy;
-  const addQuality=q.score>=68&&(q.evidence?.trend||0)>=4&&(q.evidence?.mom||0)>=2;const strongAdd=q.score>=82&&(q.evidence?.trend||0)>=7;const addSignalStable=strongAdd||strategyChanged||!lastSame;
-  const sameSideCooldown=!!lastSame&&Date.now()-(lastSame.openedAt||0)<18000;
+  const addQuality=q.score>=66&&(q.evidence?.trend||0)>=3&&(q.evidence?.mom||0)>=1;const strongAdd=q.score>=80&&(q.evidence?.trend||0)>=6;const addSignalStable=strongAdd||strategyChanged||!lastSame;
+  const sameSideCooldown=!!lastSame&&Date.now()-(lastSame.openedAt||0)<(strongAdd?10000:15000);
   const addAllowed=!!q.side&&q.side!=="WAIT"&&favorable&&addQuality&&addSignalStable&&!sameSideCooldown;
   if(addAllowed&&!sameSideCooldown){
    const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
