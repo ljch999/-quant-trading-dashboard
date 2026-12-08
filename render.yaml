@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: quant-trading-gate-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: GATE_BASE_URL
+        value: https://api.gateio.ws/api/v4
+      - key: GATE_API_KEY
+        sync: false
+      - key: GATE_API_SECRET
+        sync: false
+      - key: GATE_LIVE_TRADING
+        value: "false"
