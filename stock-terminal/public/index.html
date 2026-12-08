@@ -8,16 +8,16 @@
 </nav>
 <main>
 <section class="chart card"><div class="charthead"><b>BTC/USDT 永续</b><span id="chartInfo">--</span></div><canvas id="chart"></canvas></section>
-<section class="quant card">
+<button id="quantToggle" class="quant-toggle">⌄ 打开量化自动分析</button><section class="quant card" id="quantPanel">
 <div class="qtop"><div><small>量化信号</small><strong id="signal">WAIT</strong><span id="score">评分 0</span></div><div class="price-mini"><span>24H高 <b id="high">--</b></span><span>24H低 <b id="low">--</b></span></div></div>
 <div class="strategies" id="strategyRows"></div>
 <div class="trade">
 <div class="trade-tabs"><button id="openTab" class="active">模拟开仓</button><button id="closeTab">模拟平仓</button></div>
 <div class="lev"><span>杠杆</span><div id="levs"><button data-l="1">1x</button><button data-l="5">5x</button><button data-l="10" class="active">10x</button><button data-l="20">20x</button><button data-l="50">50x</button><button data-l="100">100x</button></div></div>
 <div class="margin"><span>模拟保证金</span><input id="margin" type="number" min="1" value="100"><b>USDT</b></div>
-<div class="risk"><label>止损 <input id="sl" type="number" value="1.5" step=".1">%</label><label>止盈 <input id="tp" type="number" value="3" step=".1">%</label><label class="auto"><input id="auto" type="checkbox" checked> 信号自动模拟</label></div>
+<div class="risk"><label>止损 <input id="sl" type="number" value="1.5" step=".1">%</label><label>止盈 <input id="tp" type="number" value="3" step=".1">%</label><label class="auto"><input id="auto" type="checkbox" checked> 有机会自动开仓</label></div>
 <div id="openPanel" class="actions"><button id="long">量化模拟开多</button><button id="short">量化模拟开空</button></div>
-<div id="closePanel" class="actions hidden"><button id="close">立即模拟平仓</button></div>
+<div id="closePanel" class="actions hidden"><button id="close">全部模拟平仓</button></div>
 <div id="position" class="position">空仓 · 等待量化信号</div>
 </div>
 <div class="account"><span>模拟权益 <b id="equity">$10,000</b></span><span>已实现PnL <b id="pnl">$0</b></span><span>胜率 <b id="win">0%</b></span><span>回撤 <b id="dd">0%</b></span></div>
