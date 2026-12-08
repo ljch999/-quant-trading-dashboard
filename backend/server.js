@@ -86,11 +86,11 @@ app.get('/api/news/global/stream',async(req,res)=>{
         return {title,url:a.url||'',source:a.domain||'全球媒体',time:a.seendate||'',impact};
       }).filter(x=>x.title&&x.url);
       const sig=items.map(x=>x.url+'|'+x.title).join('\n');
-      if(sig!==last){last=sig;res.write('event: news\\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\\n\\n');}
+      if(sig!==last){last=sig;res.write('event: news\\ndata: '+JSON.stringify({ok:true,updatedAt:new Date().toISOString(),items})+'\\n\\n');res.flush?.();}
     }catch(e){if(!closed)res.write('event: ping\\ndata: '+JSON.stringify({ok:false,error:safeError(e),time:new Date().toISOString()})+'\\n\\n')}
   };
   await send();
-  const timer=setInterval(send,2000);
+  const timer=setInterval(send,1000);
   req.on('close',()=>clearInterval(timer));
 });
 app.get('/api/news/global',async(req,res)=>{
