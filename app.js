@@ -71,7 +71,228 @@ function connect(){
           high:+x.high_24h||0,low:+x.low_24h||0
         });
       }
-      render();
+      // Gate 每次推送都立即更新价格，避免整页重绘造成延迟
+      const mm=mkt[selected]||{};
+      if($('#heroPrice'))$('#heroPrice').textContent='
+    }catch(err){console.warn('ticker',err)}
+  };
+  ticker.onerror=()=>$('#status').textContent='● LIVE RECONNECTING';
+  pairs.forEach(p=>{
+    let s=new WebSocket(WS);
+    s.onopen=()=>{let tf=$('#tf').value;s.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[tf,p[1]]}));};
+    s.onmessage=e=>{
+      try{
+        let z=JSON.parse(e.data),r=z.result;
+        if(z.channel!=='futures.candlesticks'||!r)return;
+        r=Array.isArray(r)?r[0]:r;
+        if(!r)return;
+        let v=Array.isArray(r)?{t:+r[0],o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:+r.t,o:+r.o,h:+r.h,l:+r.l,c:+r.c};
+        if(!v.t||!v.c)return;
+        let a=bars[p[1]]||[],i=a.findIndex(q=>q.t===v.t);
+        if(i>=0)a[i]=v;else a.push(v);
+        bars[p[1]]=a.filter(q=>q.t).slice(-120);
+        if(p[1]===selected)render();
+      }catch(err){console.warn('candle',err)}
+    };
+    cs.push(s);
+  });
+}
+function ema(a,n){if(!a.length)return 0;let k=2/(n+1),v=a[0];for(let i=1;i<a.length;i++)v=a[i]*k+v*(1-k);return v}
+function rsi(a,n=14){if(a.length<=n)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];d>0?g+=d:l-=d}return l?100-100/(1+g/l):100}
+function sig(a){if(a.length<25)return['WAIT','K线不足'];let c=a.map(x=>x.c),e9=ema(c.slice(-40),9),e21=ema(c.slice(-40),21),r=rsi(c);return e9>e21&&r<70?['LONG','EMA9 > EMA21 · RSI '+r.toFixed(1)]:e9<e21&&r>30?['SHORT','EMA9 < EMA21 · RSI '+r.toFixed(1)]:['WAIT','等待趋势确认']}
+function updateSignal(){let a=bars[$('#tradeSymbol')?.value||selected]||[],q=sig(a);if($('#signal')){$('#signal').textContent=q[0]==='LONG'?'做多':q[0]==='SHORT'?'做空':'观望';$('#signalReason').textContent=q[1]}}
+function price(s){return mkt[s]?.last||0}function avail(){return sim.balance-sim.positions.reduce((n,x)=>n+x.margin,0)}function pp(x){let p=price(x.symbol)||x.entry;return(x.side==='long'?p-x.entry:x.entry-p)/x.entry*x.notional}
+function msg(s){if($('#tradeMsg'))$('#tradeMsg').textContent=s}
+function openTrade(){let s=$('#tradeSymbol').value,p=price(s),maxPos=+$('#maxPos')?.value||3,maxLev=+$('#riskLeverage')?.value||100,maxN=+$('#riskNotional')?.value||100,n=Math.min(++$('#notional').value||100,maxN),raw=$('#leverage').value,l=raw==='auto'?Math.min(5,maxLev):Math.min(+raw,maxLev),tp=++$('#tp').value||2,sl=+$('#sl').value||1;if(!p)return msg('没有实时价格');if(sim.positions.length>=maxPos)return msg('达到最大持仓');if(sim.positions.some(x=>x.symbol===s))return msg('该币种已有持仓');if(n/l>avail())return msg('可用保证金不足');sim.positions.push({id:Date.now(),symbol:s,side,entry:p,notional:n,leverage:l,tp,sl,margin:n/l});sim.orders.unshift({time:new Date().toLocaleString(),type:'OPEN '+side.toUpperCase(),symbol:s,price:p});save();msg('模拟开仓成功');renderSim()}
+function closeTrade(id){let i=sim.positions.findIndex(x=>x.id===id);if(i<0)return;let x=sim.positions[i],g=pp(x);sim.balance+=g;sim.orders.unshift({time:new Date().toLocaleString(),type:'CLOSE',symbol:x.symbol,price:price(x.symbol),pnl:g});sim.positions.splice(i,1);save();renderSim()}
+function checkStops(){sim.positions.slice().forEach(x=>{let p=price(x.symbol),r=x.side==='long'?(p-x.entry)/x.entry*100:(x.entry-p)/x.entry*100;if(p&&((x.tp&&r>=x.tp)||(x.sl&&r<=-x.sl)))closeTrade(x.id)})}
+function renderSim(){let u=sim.positions.reduce((n,x)=>n+pp(x),0),eq=sim.balance+u;$('#balance').textContent='$'+fmt(sim.balance);$('#equity').textContent='$'+fmt(eq);$('#available').textContent='$'+fmt(avail()+u);$('#pnl').textContent=(u>=0?'+$':'-$')+fmt(Math.abs(u));$('#positions').innerHTML=sim.positions.length?sim.positions.map(x=>'<div class="position"><div><b>'+x.symbol+'</b><br><span class="'+(x.side==='long'?'up':'down')+'">'+x.side.toUpperCase()+' '+x.leverage+'x</span></div><div>'+fmt(price(x.symbol),6)+'<br>'+fmt(pp(x),2)+' USDT</div><button data-close="'+x.id+'">平仓</button></div>').join(''):'<div class="empty">暂无持仓</div>';document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeTrade(+b.dataset.close));$('#orders').innerHTML=sim.orders.slice(0,10).map(x=>'<div class="order">'+x.time+' · '+x.type+' · '+x.symbol+' · '+fmt(x.price,6)+(x.pnl!=null?' · '+fmt(x.pnl,2):'')+'</div>').join('')||'<div class="empty">暂无订单</div>'}
+function backtest(){let a=bars[$('#tradeSymbol').value]||[];if(a.length<30)return msg('K线不足');let cash=1000,pos=null,tr=0,w=0,tp=++$('#qtp').value||2,sl=++$('#qsl').value||1;for(let i=25;i<a.length;i++){let q=sig(a.slice(0,i+1)),p=a[i].c;if(!pos&&q[0]!=='WAIT'){pos={s:q[0],p};tr++}if(pos){let r=pos.s==='LONG'?(p-pos.p)/pos.p*100:(pos.p-p)/pos.p*100;if(r>=tp||r<=-sl||i===a.length-1){cash+=r/100*1000;if(r>0)w++;pos=null}}}$('#btReturn').textContent=pct((cash/1000-1)*100);$('#btWin').textContent=(tr?w/tr*100:0).toFixed(1)+'%';$('#btTrades').textContent=tr;$('#btDD').textContent='--';$('#strategyLog').textContent='回测完成 · '+$('#tradeSymbol').value}
+function scan(){let out=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return[p[0],q[0]]});$('#scanList').innerHTML=out.map((x,i)=>'<div class="scan-row"><span>#'+(i+1)+'</span><b>'+x[0]+'</b><em class="'+(x[1]==='LONG'?'up':x[1]==='SHORT'?'down':'')+'">'+x[1]+'</em><strong>LIVE</strong></div>').join('')}
+async function aiTick(){if($('#aiToggle')?.dataset.on!=='1')return;try{let market=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return{symbol:p[1],price:price(p[1]),change24h:mkt[p[1]]?.change||0,signal:q[0],rsi:rsi((bars[p[1]]||[]).map(x=>x.c))}});let r=await fetch(API+'/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,positions:sim.positions,mode:$('#aiMode').value,risk:+$('#aiRisk').value||1,daily:+$('#aiDaily').value||3})}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'AI失败');let d=j.decision||{};$('#aiDecision').textContent=d.action||'WAIT';$('#aiReason').textContent=d.reason||'分析完成';$('#aiSymbol').textContent=d.symbol||'--';$('#aiScore').textContent='置信度 '+(d.confidence||0)+'% · '+(d.leverage||1)+'x';$('#aiExec').textContent='LLM · SIM ONLY · RUNNING'}catch(e){$('#aiReason').textContent='AI连接失败：'+e.message}}
+function setup(){let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});on('openTrade',openTrade);on('refresh',load);on('runBacktest',backtest);on('scanNow',scan);if($('#tf'))$('#tf').onchange=async e=>{bars={};$('#status').textContent='● LOADING '+e.target.value;await load();};if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active')});on('aiToggle',()=>{let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';if(!on)aiTick()});setInterval(checkStops,1000);setInterval(aiTick,5000);load()}
+let vipMode=localStorage.getItem('jiachengPlan')==='vip';
+const VIP_FEATURES=['backtest','risk','scanner','ai'];
+function updatePlanUI(){
+ const badge=$('#planBadge'),title=$('#planTitle'),desc=$('#planDesc'),toggle=$('#planToggle'),up=$('#upgradeBtn');
+ if(!badge)return;
+ badge.textContent=vipMode?'VIP版':'免费版';
+ badge.className='plan-badge '+(vipMode?'vip':'free');
+ title.textContent=vipMode?'VIP版':'免费版';
+ desc.textContent=vipMode?'AI全自动 · 高级策略 · 回测 · 风控 · 扫描':'基础行情 · K线 · 模拟交易 · 基础信号';
+ toggle.textContent=vipMode?'切换免费版':'开通VIP';
+ up.textContent=vipMode?'当前已是VIP':'开通VIP';
+ document.body.classList.toggle('vip-mode',vipMode);
+ document.querySelectorAll('.qtab[data-vip]').forEach(b=>{
+   b.classList.toggle('vip-locked',!vipMode);
+   b.title=vipMode?'':'VIP专属功能';
+   b.innerHTML=b.dataset.vip==='1'&&!vipMode?'🔒 '+b.dataset.label:b.dataset.label;
+ });
+ if(!vipMode){
+   $('#aiToggle')?.setAttribute('disabled','disabled');
+   if($('#aiReason'))$('#aiReason').textContent='VIP专属：开通VIP后使用';
+ }
+}
+function requireVIP(feature){
+ if(vipMode)return true;
+ const p=prompt('该功能为VIP专属，请输入VIP解锁密码');
+ if(p==='88888'){setPlan(true);return true}
+ if(p!==null)alert('VIP密码错误');
+ return false;
+}
+function setPlan(v){
+ if(v&&!vipMode){
+   const p=prompt('请输入VIP解锁密码');
+   if(p!=='88888'){if(p!==null)alert('VIP密码错误');return}
+ }
+ vipMode=v;
+ localStorage.setItem('jiachengPlan',v?'vip':'free');
+ updatePlanUI();
+ if(v) document.querySelector('.qtab[data-tab="signals"]')?.click();
+}
+function setup(){
+ let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};
+ on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});
+ on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});
+ on('openTrade',openTrade);on('refresh',load);on('runBacktest',()=>{if(requireVIP('backtest'))backtest()});on('scanNow',()=>{if(requireVIP('scanner'))scan()});
+ if($('#tf'))$('#tf').onchange=load;
+ if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);
+ document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{
+   if(b.dataset.vip==='1'&&!requireVIP(b.dataset.tab))return;
+   document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));
+   document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));
+   b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active');
+ });
+ on('aiToggle',()=>{
+   if(!requireVIP('ai'))return;
+   let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';
+   if(!on)aiTick();
+ });
+ on('planToggle',()=>setPlan(!vipMode));
+ on('upgradeBtn',()=>setPlan(true));
+ on('rechargeBtn',()=>$('#rechargeModal')?.removeAttribute('hidden'));
+ on('closeRecharge',()=>$('#rechargeModal')?.setAttribute('hidden','hidden'));
+ document.querySelectorAll('.recharge-options button').forEach(b=>b.onclick=()=>alert('已选择VIP '+(b.dataset.plan==='monthly'?'包月':'包年')+'，价格 '+b.dataset.amount+' USDT。支付通道接入后即可完成支付。'));
+ setInterval(checkStops,1000);setInterval(aiTick,5000);
+ updatePlanUI();
+ load();
+}
+setup();
++fmt(mm.last,6);
+      if($('#heroChange')){$('#heroChange').textContent=pct(mm.change||0);$('#heroChange').className=mm.change>=0?'up':'down'}
+      pairs.forEach((p,i)=>{
+        const el=document.querySelector('#markets .coin:nth-child('+(i+1)+') .right b');
+        const ch=document.querySelector('#markets .coin:nth-child('+(i+1)+') .right em');
+        const q=mkt[p[1]]||{};
+        if(el)el.textContent='
+    }catch(err){console.warn('ticker',err)}
+  };
+  ticker.onerror=()=>$('#status').textContent='● LIVE RECONNECTING';
+  pairs.forEach(p=>{
+    let s=new WebSocket(WS);
+    s.onopen=()=>{let tf=$('#tf').value;s.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[tf,p[1]]}));};
+    s.onmessage=e=>{
+      try{
+        let z=JSON.parse(e.data),r=z.result;
+        if(z.channel!=='futures.candlesticks'||!r)return;
+        r=Array.isArray(r)?r[0]:r;
+        if(!r)return;
+        let v=Array.isArray(r)?{t:+r[0],o:+r[5],h:+r[3],l:+r[4],c:+r[2]}:{t:+r.t,o:+r.o,h:+r.h,l:+r.l,c:+r.c};
+        if(!v.t||!v.c)return;
+        let a=bars[p[1]]||[],i=a.findIndex(q=>q.t===v.t);
+        if(i>=0)a[i]=v;else a.push(v);
+        bars[p[1]]=a.filter(q=>q.t).slice(-120);
+        if(p[1]===selected)render();
+      }catch(err){console.warn('candle',err)}
+    };
+    cs.push(s);
+  });
+}
+function ema(a,n){if(!a.length)return 0;let k=2/(n+1),v=a[0];for(let i=1;i<a.length;i++)v=a[i]*k+v*(1-k);return v}
+function rsi(a,n=14){if(a.length<=n)return 50;let g=0,l=0;for(let i=a.length-n;i<a.length;i++){let d=a[i]-a[i-1];d>0?g+=d:l-=d}return l?100-100/(1+g/l):100}
+function sig(a){if(a.length<25)return['WAIT','K线不足'];let c=a.map(x=>x.c),e9=ema(c.slice(-40),9),e21=ema(c.slice(-40),21),r=rsi(c);return e9>e21&&r<70?['LONG','EMA9 > EMA21 · RSI '+r.toFixed(1)]:e9<e21&&r>30?['SHORT','EMA9 < EMA21 · RSI '+r.toFixed(1)]:['WAIT','等待趋势确认']}
+function updateSignal(){let a=bars[$('#tradeSymbol')?.value||selected]||[],q=sig(a);if($('#signal')){$('#signal').textContent=q[0]==='LONG'?'做多':q[0]==='SHORT'?'做空':'观望';$('#signalReason').textContent=q[1]}}
+function price(s){return mkt[s]?.last||0}function avail(){return sim.balance-sim.positions.reduce((n,x)=>n+x.margin,0)}function pp(x){let p=price(x.symbol)||x.entry;return(x.side==='long'?p-x.entry:x.entry-p)/x.entry*x.notional}
+function msg(s){if($('#tradeMsg'))$('#tradeMsg').textContent=s}
+function openTrade(){let s=$('#tradeSymbol').value,p=price(s),maxPos=+$('#maxPos')?.value||3,maxLev=+$('#riskLeverage')?.value||100,maxN=+$('#riskNotional')?.value||100,n=Math.min(++$('#notional').value||100,maxN),raw=$('#leverage').value,l=raw==='auto'?Math.min(5,maxLev):Math.min(+raw,maxLev),tp=++$('#tp').value||2,sl=+$('#sl').value||1;if(!p)return msg('没有实时价格');if(sim.positions.length>=maxPos)return msg('达到最大持仓');if(sim.positions.some(x=>x.symbol===s))return msg('该币种已有持仓');if(n/l>avail())return msg('可用保证金不足');sim.positions.push({id:Date.now(),symbol:s,side,entry:p,notional:n,leverage:l,tp,sl,margin:n/l});sim.orders.unshift({time:new Date().toLocaleString(),type:'OPEN '+side.toUpperCase(),symbol:s,price:p});save();msg('模拟开仓成功');renderSim()}
+function closeTrade(id){let i=sim.positions.findIndex(x=>x.id===id);if(i<0)return;let x=sim.positions[i],g=pp(x);sim.balance+=g;sim.orders.unshift({time:new Date().toLocaleString(),type:'CLOSE',symbol:x.symbol,price:price(x.symbol),pnl:g});sim.positions.splice(i,1);save();renderSim()}
+function checkStops(){sim.positions.slice().forEach(x=>{let p=price(x.symbol),r=x.side==='long'?(p-x.entry)/x.entry*100:(x.entry-p)/x.entry*100;if(p&&((x.tp&&r>=x.tp)||(x.sl&&r<=-x.sl)))closeTrade(x.id)})}
+function renderSim(){let u=sim.positions.reduce((n,x)=>n+pp(x),0),eq=sim.balance+u;$('#balance').textContent='$'+fmt(sim.balance);$('#equity').textContent='$'+fmt(eq);$('#available').textContent='$'+fmt(avail()+u);$('#pnl').textContent=(u>=0?'+$':'-$')+fmt(Math.abs(u));$('#positions').innerHTML=sim.positions.length?sim.positions.map(x=>'<div class="position"><div><b>'+x.symbol+'</b><br><span class="'+(x.side==='long'?'up':'down')+'">'+x.side.toUpperCase()+' '+x.leverage+'x</span></div><div>'+fmt(price(x.symbol),6)+'<br>'+fmt(pp(x),2)+' USDT</div><button data-close="'+x.id+'">平仓</button></div>').join(''):'<div class="empty">暂无持仓</div>';document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>closeTrade(+b.dataset.close));$('#orders').innerHTML=sim.orders.slice(0,10).map(x=>'<div class="order">'+x.time+' · '+x.type+' · '+x.symbol+' · '+fmt(x.price,6)+(x.pnl!=null?' · '+fmt(x.pnl,2):'')+'</div>').join('')||'<div class="empty">暂无订单</div>'}
+function backtest(){let a=bars[$('#tradeSymbol').value]||[];if(a.length<30)return msg('K线不足');let cash=1000,pos=null,tr=0,w=0,tp=++$('#qtp').value||2,sl=++$('#qsl').value||1;for(let i=25;i<a.length;i++){let q=sig(a.slice(0,i+1)),p=a[i].c;if(!pos&&q[0]!=='WAIT'){pos={s:q[0],p};tr++}if(pos){let r=pos.s==='LONG'?(p-pos.p)/pos.p*100:(pos.p-p)/pos.p*100;if(r>=tp||r<=-sl||i===a.length-1){cash+=r/100*1000;if(r>0)w++;pos=null}}}$('#btReturn').textContent=pct((cash/1000-1)*100);$('#btWin').textContent=(tr?w/tr*100:0).toFixed(1)+'%';$('#btTrades').textContent=tr;$('#btDD').textContent='--';$('#strategyLog').textContent='回测完成 · '+$('#tradeSymbol').value}
+function scan(){let out=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return[p[0],q[0]]});$('#scanList').innerHTML=out.map((x,i)=>'<div class="scan-row"><span>#'+(i+1)+'</span><b>'+x[0]+'</b><em class="'+(x[1]==='LONG'?'up':x[1]==='SHORT'?'down':'')+'">'+x[1]+'</em><strong>LIVE</strong></div>').join('')}
+async function aiTick(){if($('#aiToggle')?.dataset.on!=='1')return;try{let market=pairs.map(p=>{let q=sig(bars[p[1]]||[]);return{symbol:p[1],price:price(p[1]),change24h:mkt[p[1]]?.change||0,signal:q[0],rsi:rsi((bars[p[1]]||[]).map(x=>x.c))}});let r=await fetch(API+'/api/ai/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,positions:sim.positions,mode:$('#aiMode').value,risk:+$('#aiRisk').value||1,daily:+$('#aiDaily').value||3})}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'AI失败');let d=j.decision||{};$('#aiDecision').textContent=d.action||'WAIT';$('#aiReason').textContent=d.reason||'分析完成';$('#aiSymbol').textContent=d.symbol||'--';$('#aiScore').textContent='置信度 '+(d.confidence||0)+'% · '+(d.leverage||1)+'x';$('#aiExec').textContent='LLM · SIM ONLY · RUNNING'}catch(e){$('#aiReason').textContent='AI连接失败：'+e.message}}
+function setup(){let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});on('openTrade',openTrade);on('refresh',load);on('runBacktest',backtest);on('scanNow',scan);if($('#tf'))$('#tf').onchange=async e=>{bars={};$('#status').textContent='● LOADING '+e.target.value;await load();};if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active')});on('aiToggle',()=>{let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';if(!on)aiTick()});setInterval(checkStops,1000);setInterval(aiTick,5000);load()}
+let vipMode=localStorage.getItem('jiachengPlan')==='vip';
+const VIP_FEATURES=['backtest','risk','scanner','ai'];
+function updatePlanUI(){
+ const badge=$('#planBadge'),title=$('#planTitle'),desc=$('#planDesc'),toggle=$('#planToggle'),up=$('#upgradeBtn');
+ if(!badge)return;
+ badge.textContent=vipMode?'VIP版':'免费版';
+ badge.className='plan-badge '+(vipMode?'vip':'free');
+ title.textContent=vipMode?'VIP版':'免费版';
+ desc.textContent=vipMode?'AI全自动 · 高级策略 · 回测 · 风控 · 扫描':'基础行情 · K线 · 模拟交易 · 基础信号';
+ toggle.textContent=vipMode?'切换免费版':'开通VIP';
+ up.textContent=vipMode?'当前已是VIP':'开通VIP';
+ document.body.classList.toggle('vip-mode',vipMode);
+ document.querySelectorAll('.qtab[data-vip]').forEach(b=>{
+   b.classList.toggle('vip-locked',!vipMode);
+   b.title=vipMode?'':'VIP专属功能';
+   b.innerHTML=b.dataset.vip==='1'&&!vipMode?'🔒 '+b.dataset.label:b.dataset.label;
+ });
+ if(!vipMode){
+   $('#aiToggle')?.setAttribute('disabled','disabled');
+   if($('#aiReason'))$('#aiReason').textContent='VIP专属：开通VIP后使用';
+ }
+}
+function requireVIP(feature){
+ if(vipMode)return true;
+ const p=prompt('该功能为VIP专属，请输入VIP解锁密码');
+ if(p==='88888'){setPlan(true);return true}
+ if(p!==null)alert('VIP密码错误');
+ return false;
+}
+function setPlan(v){
+ if(v&&!vipMode){
+   const p=prompt('请输入VIP解锁密码');
+   if(p!=='88888'){if(p!==null)alert('VIP密码错误');return}
+ }
+ vipMode=v;
+ localStorage.setItem('jiachengPlan',v?'vip':'free');
+ updatePlanUI();
+ if(v) document.querySelector('.qtab[data-tab="signals"]')?.click();
+}
+function setup(){
+ let on=(id,fn)=>{let e=$('#'+id);if(e)e.onclick=fn};
+ on('longBtn',()=>{side='long';$('#longBtn').classList.add('active');$('#shortBtn').classList.remove('active')});
+ on('shortBtn',()=>{side='short';$('#shortBtn').classList.add('active');$('#longBtn').classList.remove('active')});
+ on('openTrade',openTrade);on('refresh',load);on('runBacktest',()=>{if(requireVIP('backtest'))backtest()});on('scanNow',()=>{if(requireVIP('scanner'))scan()});
+ if($('#tf'))$('#tf').onchange=load;
+ if($('#marketSelect'))$('#marketSelect').onchange=e=>window.selectMarket(e.target.value);
+ document.querySelectorAll('.qtab').forEach(b=>b.onclick=()=>{
+   if(b.dataset.vip==='1'&&!requireVIP(b.dataset.tab))return;
+   document.querySelectorAll('.qtab').forEach(x=>x.classList.remove('active'));
+   document.querySelectorAll('.qview').forEach(x=>x.classList.remove('active'));
+   b.classList.add('active');$('#q-'+b.dataset.tab)?.classList.add('active');
+ });
+ on('aiToggle',()=>{
+   if(!requireVIP('ai'))return;
+   let b=$('#aiToggle'),on=b.dataset.on==='1';b.dataset.on=on?'0':'1';b.textContent=on?'OFF':'ON';b.className=on?'ai-off':'ai-on';
+   if(!on)aiTick();
+ });
+ on('planToggle',()=>setPlan(!vipMode));
+ on('upgradeBtn',()=>setPlan(true));
+ on('rechargeBtn',()=>$('#rechargeModal')?.removeAttribute('hidden'));
+ on('closeRecharge',()=>$('#rechargeModal')?.setAttribute('hidden','hidden'));
+ document.querySelectorAll('.recharge-options button').forEach(b=>b.onclick=()=>alert('已选择VIP '+(b.dataset.plan==='monthly'?'包月':'包年')+'，价格 '+b.dataset.amount+' USDT。支付通道接入后即可完成支付。'));
+ setInterval(checkStops,1000);setInterval(aiTick,5000);
+ updatePlanUI();
+ load();
+}
+setup();
++fmt(q.last,6);
+        if(ch){ch.textContent=pct(q.change||0);ch.className=q.change>=0?'up':'down'}
+      });
+      localStorage.setItem('jcMarketCache',JSON.stringify({pairs,mkt}));
     }catch(err){console.warn('ticker',err)}
   };
   ticker.onerror=()=>$('#status').textContent='● LIVE RECONNECTING';
