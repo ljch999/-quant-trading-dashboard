@@ -34,6 +34,35 @@ async function gatePrivate(method,pathName,query='',body=''){
 
 function safeError(e){return e instanceof Error?e.message:'Unknown error';}
 
+async function gatePublic(pathName,query=''){
+  const url=BASE+pathName+(query?'?'+query:'');
+  const response=await fetch(url,{headers:{Accept:'application/json'}});
+  const text=await response.text();
+  let data; try{data=JSON.parse(text)}catch{data={raw:text}};
+  if(!response.ok) throw new Error('Gate public API '+response.status);
+  return data;
+}
+
+app.get('/api/gate/contracts',async(req,res)=>{
+  try{res.json(await gatePublic('/futures/usdt/contracts'))}
+  catch(e){res.status(502).json({ok:false,error:safeError(e)})}
+});
+
+app.get('/api/gate/tickers',async(req,res)=>{
+  try{res.json(await gatePublic('/futures/usdt/tickers'))}
+  catch(e){res.status(502).json({ok:false,error:safeError(e)})}
+});
+
+app.get('/api/gate/candlesticks',async(req,res)=>{
+  try{
+    const contract=String(req.query.contract||'BTC_USDT');
+    const interval=String(req.query.interval||'1h');
+    const limit=Math.min(Math.max(Number(req.query.limit)||120,10),1000);
+    const q=new URLSearchParams({contract,interval,limit:String(limit)}).toString();
+    res.json(await gatePublic('/futures/usdt/candlesticks',q));
+  }catch(e){res.status(502).json({ok:false,error:safeError(e)})}
+});
+
 app.get('/api/health',(req,res)=>res.json({ok:true,liveTrading:LIVE,configured:Boolean(KEY&&SECRET),mode:LIVE?'LIVE':'PAPER'}));
 
 app.get('/api/gate/account',async(req,res)=>{
