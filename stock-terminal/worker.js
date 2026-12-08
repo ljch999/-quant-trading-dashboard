@@ -78,17 +78,28 @@ async function tick(){
  let[t,c5,c15,c30,h1,h4,d1]=await Promise.all([safe(G+"/tickers?contract=BTC_USDT"),safe(G+"/candlesticks?contract=BTC_USDT&interval=5m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=15m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=30m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=1h&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=4h&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=1d&limit=120")]),price=+(t[0]?.last||0);s.lastPrice=price;if(!price){s.analysis=[{name:"实时行情",score:null,detail:"等待 Gate 行情数据"}];await save();return;}
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),a=h1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h4c=h4.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),d1c=d1.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(a.length<60||b.length<40||c.length<35||h4c.length<30||d1c.length<30){s.analysis=[{name:"实时行情",score:null,detail:"正在等待足够的多周期K线数据"},{name:"数据进度",score:null,detail:"5m "+c.length+" · 15m "+b.length+" · 30m "+m.length+" · 1h "+a.length+" · 4h "+h4c.length+" · 1D "+d1c.length},{name:"连接状态",score:null,detail:"单周期请求超时不会再卡死，系统会继续重试"}];s.decision="WAIT";s.decisionText="正在收集多周期行情数据";await save();return}
  let q=decide({"5m":c,"15m":b,"30m":m,"1h":a,"4h":h4c,"1d":d1c},price);s.decision=q.side;s.decisionText=q.text;s.analysis=[{type:"stage",name:"实时行情",score:null,detail:"BTC/USDT 6周期数据已更新"},{type:"stage",name:"市场状态",score:null,detail:"趋势 · 动量 · 波动 · 成交量 · 突破"},{type:"stage",name:"风格比较",score:null,detail:"短线 / 中线 / 长线动态评分"},{type:"stage",name:"当前选择",score:q.score,detail:q.text},...(q.analysis||[])].slice(0,16);
- for(const p of s.positions.slice()){let d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;if((p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp))||((p.side==="LONG"&&q.side==="SHORT")||(p.side==="SHORT"&&q.side==="LONG")))close(p,price,q.side!==p.side&&q.side!=="WAIT"?"AI反转平仓":"AI止盈/止损")}
+ for(const p of s.positions.slice()){
+  let d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;
+  const age=Date.now()-(p.openedAt||Date.now()), r=Math.max(p.atr||0,Math.abs(p.entry-p.sl)/1.2), move=(price-p.entry)*d;
+  // 模拟盘动态风控：盈利后先保本，再随趋势移动止损；趋势衰减时提前退出。
+  if(move>=r*.9){const be=p.entry+d*r*.05;if(p.side==="LONG")p.sl=Math.max(p.sl,be);else p.sl=Math.min(p.sl,be)}
+  if(move>=r*1.4){const trail=price-d*r*.8;if(p.side==="LONG")p.sl=Math.max(p.sl,trail);else p.sl=Math.min(p.sl,trail)}
+  const holdLimit=p.holdLimit||((p.score||q.score)>=85?48:(p.score||q.score)>=72?24:8)*3600000;
+  const trendWeak=p.side!==q.side&&q.side!=="WAIT"&&q.score<68;
+  const hit=(p.side==="LONG"&&(price<=p.sl||price>=p.tp))||(p.side==="SHORT"&&(price>=p.sl||price<=p.tp));
+  if(hit||age>holdLimit||trendWeak)close(p,price,hit?"AI动态止盈/止损":age>holdLimit?"AI持仓时间到期":"AI趋势失效平仓")
+ }
  if(s.enabled&&q.side!=="WAIT"&&Date.now()-s.lastEntry>15000&&s.allocated>0){
   const same=s.positions.filter(p=>p.side===q.side), maxPositions=5, existing=same.length;
   const avg=same.length?same.reduce((z,p)=>z+p.entry*p.qty,0)/same.reduce((z,p)=>z+p.qty,0):price;
   const favorable=!same.length||(q.side==="LONG"?price>=avg*1.001:price<=avg*0.999);
   const addAllowed=!same.length||(q.score>=72&&favorable&&existing<maxPositions);
   if(addAllowed){
-   let lev=q.score>=92?10:q.score>=80?7:5,risk=Math.max(q.at*1.2,price*.0025),riskPct=q.score>=92?.01:q.score>=80?.0075:.005;
+   const volatility=Math.max(q.at/Math.max(price,1),0.0001),lev=volatility>0.012?3:volatility>0.008?5:q.score>=92?10:q.score>=80?7:5;
+   const risk=Math.max(q.at*(q.score>=85?1.35:1.15),price*(volatility>0.01?.0035:.0025)),drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak)),riskPct=(q.score>=90?.01:q.score>=78?.0075:.005)*Math.max(.35,1-drawdown*4);
    const totalRiskUsed=s.positions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0),cap=Math.max(50,s.equity)*riskPct;
    const riskBudget=Math.max(cap*.35,cap-totalRiskUsed*.25),qty=Math.max(.00001,Math.min(riskBudget/risk,(s.equity*.2*lev)/price)),margin=qty*price/lev;
-   if(margin<=s.allocated*.2){s.allocated-=margin;let sl=q.side==="LONG"?price-risk:price+risk,tp=q.side==="LONG"?price+q.at*2.2:price-q.at*2.2;s.positions.push({id:Date.now()+Math.random(),side:q.side,entry:price,qty,lev,margin,sl,tp,unrealized:0,build:existing+1});add((existing?"AI顺势加仓":"AI自动建仓")+" "+(q.side==="LONG"?"多":"空")+" · 第"+(existing+1)+"层 · "+lev+"x · "+q.score+"分");s.lastEntry=Date.now()}
+   if(margin<=s.allocated*.2){s.allocated-=margin;const tpMult=q.score>=88?2.8:q.score>=76?2.4:1.9;let sl=q.side==="LONG"?price-risk:price+risk,tp=q.side==="LONG"?price+q.at*tpMult:price-q.at*tpMult;s.positions.push({id:Date.now()+Math.random(),side:q.side,entry:price,qty,lev,margin,sl,tp,atr:q.at,score:q.score,openedAt:Date.now(),holdLimit:(q.score>=88?48:q.score>=76?24:8)*3600000,unrealized:0,build:existing+1});add((existing?"AI顺势加仓":"AI自动建仓")+" "+(q.side==="LONG"?"多":"空")+" · 第"+(existing+1)+"层 · "+lev+"x · "+q.score+"分");s.lastEntry=Date.now()}
   }
  }
  s.equity=s.balance+s.allocated+s.positions.reduce((x,p)=>x+(p.unrealized||0),0);s.peak=Math.max(s.peak,s.equity);s.maxdd=Math.max(s.maxdd,(s.peak-s.equity)/Math.max(1,s.peak)*100);await save()
