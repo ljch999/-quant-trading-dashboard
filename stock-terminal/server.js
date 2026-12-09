@@ -308,7 +308,21 @@ http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}
  if(u.pathname==='/api/gate/connect'&&req.method==='POST'){
-   let raw='';req.on('data',d=>raw+=d);req.on('end',async()=>{try{const v=JSON.parse(raw||'{}');runtimeGate={key:String(v.key||'').trim(),secret:String(v.secret||'').trim()};await refreshAccount();res.writeHead(state.account.connected?200:401,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({ok:state.account.connected,error:state.account.error||null}));}catch(e){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({ok:false,error:String(e.message||e)}));}});return;
+   let raw='';
+   req.on('data',d=>{raw+=d});
+   req.on('end',async()=>{
+     try{
+       const v=JSON.parse(raw||'{}');
+       runtimeGate={key:String(v.key||'').trim(),secret:String(v.secret||'').trim()};
+       await refreshAccount();
+       res.writeHead(state.account.connected?200:401,{'content-type':'application/json','cache-control':'no-store'});
+       res.end(JSON.stringify({ok:state.account.connected,error:state.account.error||null}));
+     }catch(e){
+       res.writeHead(400,{'content-type':'application/json'});
+       res.end(JSON.stringify({ok:false,error:String(e.message||e)}));
+     }
+   });
+   return;
  }
  if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
