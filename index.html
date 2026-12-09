@@ -4,7 +4,7 @@
 <body>
 <header class="top">
   <div class="brand"><div class="logo">佳</div><div><b>佳成量化交易</b><small>GATE USDT PERPETUAL · QUANT TERMINAL</small></div></div>
-  <div class="head-right"><span id="status">● 连接中</span><span id="planBadge" class="badge">免费版</span><a href="/ai.html" style="color:#39e58c;text-decoration:none;font-size:9px;border:1px solid #24584a;padding:5px 8px;border-radius:5px">AI 助手</a><button id="planToggle">VIP</button></div>
+  <div class="head-right"><span id="status">● 连接中</span><span id="planBadge" class="badge">免费版</span><button id="planToggle">VIP</button></div>
 </header>
 <main>
 <section class="vipbar"><div><b id="planTitle">免费版</b><span id="planDesc">实时行情 · K线 · 模拟交易</span></div><div><button id="rechargeBtn" class="gold">充值</button><button id="upgradeBtn">开通VIP</button></div></section>
@@ -58,7 +58,7 @@
 
 <section class="positions panel"><div class="section-title"><div><b>POSITIONS & ORDERS</b><small>实时模拟账户</small></div></div><div class="cols"><div><h4>当前持仓</h4><div id="positions"></div></div><div><h4>订单记录</h4><div id="orders"></div></div></div></section>
 </main>
-
+<nav class="bottom-nav"><a class="bottom-nav-item active" href="/"><span>📊</span><b>交易</b></a><a class="bottom-nav-item" href="/ai.html"><span>🤖</span><b>AI助手</b></a></nav>
 <div id="rechargeModal" class="modal" hidden><div class="modal-card"><div class="modal-head"><b>VIP充值</b><button id="closeRecharge">×</button></div><p>选择套餐后进入支付流程。</p><div class="price-grid"><button data-plan="monthly">包月 <b>20 USDT</b></button><button data-plan="yearly">包年 <b>200 USDT</b></button></div><small>微信支付需要配置你的收款二维码/链接。</small></div></div>
 <footer>Gate Futures market data · Paper Trading only · Real order endpoint disabled</footer>
 <script src="app.js"></script>
