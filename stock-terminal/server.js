@@ -215,7 +215,7 @@ async function executeLiveOpen(r,requestedNotional=0){
     state.positions.push(pos); state.position=state.positions[0]||null;
     console.log('LIVE_ORDER_SUCCESS '+r.symbol+' notional='+notional.toFixed(4)+' spot='+spotOrder.id+' futures='+futOrder.id);
     state.liveOrder={type:'open',spotOrderId:spotOrder.id,futuresOrderId:futOrder.id};
-    state.reservedCapital=Math.max(0,state.reservedCapital-notional);
+    // Keep this notional reserved until the corresponding position is fully closed.
     return true;
   }catch(e){
     let rollbackError='';
@@ -239,6 +239,7 @@ async function executeLiveOpen(r,requestedNotional=0){
 async function executeLiveClose(pos,r){
   if(!pos?.live || liveSymbolLocks.has(pos.symbol)) return;
   liveSymbolLocks.add(pos.symbol); liveActiveCount++; state.liveBusy=true;
+  let closed=false;
   try{
     if(pos.direction==='现货买 / 合约空'){
       const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
@@ -253,6 +254,8 @@ async function executeLiveClose(pos,r){
       const closeSpot=await gateSpotOrder(pos.symbol,'buy',buyAmount,r.spotAsk);
       if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
     }
+    closed=true;
+    state.reservedCapital=Math.max(0,state.reservedCapital-n(pos.notional));
   }finally{liveActiveCount=Math.max(0,liveActiveCount-1);state.liveBusy=liveActiveCount>0;liveSymbolLocks.delete(pos.symbol)}
 }
 
@@ -547,3 +550,100 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
     </div>
   </div>
 </div></div>
+<div class="panel"><div class="title">连接状态</div><div class="pad"><span id="acctMsg" class="muted">读取中…</span></div></div>
+</section>
+<section id="p4" class="page"><div class="panel empty">第四页暂时空着</div></section></main>
+<nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">◉<br>Gate</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
+<script>
+let open=true,lastMarketSignature='',lastMarketRender=0;
+function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
+function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
+function showGateForm(){document.getElementById('savedAccount').style.display='none';document.getElementById('gateForm').style.display='block';document.getElementById('gateConnectMsg').textContent='重新填写后会覆盖当前连接。'}
+async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在验证并保存…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?(j.persisted?'Gate 已连接并保存，部署完成后以后无需再次填写':'Gate 已连接，正在保存'):('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
+async function disconnectGate(){if(!confirm('确定断开 Gate 账户连接吗？'))return;try{const r=await fetch('/api/gate/disconnect',{method:'POST'});const j=await r.json();if(j.ok){showGateForm();document.getElementById('gateKey').value='';document.getElementById('gateSecret').value='';document.getElementById('gateConnectMsg').textContent='已断开连接';}else document.getElementById('gateConnectMsg').textContent='断开失败：'+(j.error||'未知错误');await refresh()}catch(e){document.getElementById('gateConnectMsg').textContent='断开失败：'+e.message}}
+async function toggleLive(){try{const r=await fetch('/api/live/toggle',{method:'POST'});const j=await r.json();liveMsg.textContent=j.message||j.error||'';await refresh()}catch(e){liveMsg.textContent=e.message}}
+function resetAll(){refresh()}
+async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
+function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
+async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
+total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';savedTotal.textContent=s.account.connected?s.account.totalUSDT.toFixed(2):'--';savedAccount.style.display=s.account.connected?'block':'none';gateForm.style.display=s.account.connected?'none':'block';savedBadge.textContent=s.account.connected?'已保存连接':'未连接';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?(s.liveTrading?'Gate账户已连接 · 实盘运行中':'Gate账户已连接 · 实盘下单关闭'):'Gate账户未连接 · 实盘下单关闭';
+liveBtn.textContent=s.liveTrading?'关闭实盘':'开启实盘';
+liveMsg.textContent=s.liveError|| (s.liveTrading?'实盘已开启，满足条件才会下单':'默认关闭，不会自动使用真实资金');pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=(s.positions&&s.positions.length)?('套利持仓 '+s.positions.length+' 个'):(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+position.innerHTML=(s.positions&&s.positions.length)?s.positions.map(p=>'<div><b>'+p.symbol+'</b> · '+p.direction+' · '+p.notional.toFixed(2)+' USDT · 入场净价差 '+(p.entryNet*100).toFixed(3)+'%</div>').join(''):'正在自动寻找盈利套利机会。';
+const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
+if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
+  lastMarketSignature=marketSignature; lastMarketRender=Date.now();
+  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+(x.spotBid?x.spotBid.toFixed(6):'--')+'</td><td>'+(x.spotAsk?x.spotAsk.toFixed(6):'--')+'</td><td>'+(x.futuresBid?x.futuresBid.toFixed(6):'--')+'</td><td>'+(x.futuresAsk?x.futuresAsk.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.volume24h||0)/1000000).toFixed(2)+'M</td><td>'+((x.change24h||0)).toFixed(2)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+(x.dataComplete?'完整':x.decision)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="15">暂无币种</td></tr>';
+}
+scan.textContent='已扫描全部 '+(s.scannedMarkets||s.market.length)+' 个币种 · 当前展示优先级前 '+s.market.length+' · '+(s.prioritySymbol?('优先分析 '+s.prioritySymbol+'（资金倒计时 '+Math.max(0,Math.floor(s.priorityFundingSeconds))+' 秒） · '):'')+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
+trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
+}catch(e){}}
+refresh();setInterval(refresh,2000);
+</script></body></html>`;
+
+http.createServer(async (req,res)=>{
+ const u=new URL(req.url,'http://localhost');
+ if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}
+ if(u.pathname==='/api/gate/connect'&&req.method==='POST'){
+   let raw='';
+   req.on('data',d=>{raw+=d});
+   req.on('end',async()=>{
+     try{
+       const v=JSON.parse(raw||'{}');
+       runtimeGate={key:String(v.key||'').trim(),secret:String(v.secret||'').trim()};
+       await refreshAccount();
+       if(!state.account.connected){
+         res.writeHead(401,{'content-type':'application/json','cache-control':'no-store'});
+         return res.end(JSON.stringify({ok:false,error:state.account.error||'Gate连接失败'}));
+       }
+       try{
+         await persistGateToRender();
+         res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+         res.end(JSON.stringify({ok:true,persisted:true,message:'Gate已连接并已保存到Render，正在部署'}));
+       }catch(e){
+         const safe=String(e?.message||e).slice(0,180);
+         res.writeHead(503,{'content-type':'application/json','cache-control':'no-store'});
+         res.end(JSON.stringify({ok:false,connected:true,persisted:false,error:safe}));
+       }
+     }catch(e){
+       res.writeHead(400,{'content-type':'application/json'});
+       res.end(JSON.stringify({ok:false,error:String(e.message||e)}));
+     }
+   });
+   return;
+ }
+ if(u.pathname==='/api/gate/disconnect'&&req.method==='POST'){
+   runtimeGate={key:'',secret:''};
+   const token=String(process.env.RENDER_API_TOKEN||'').trim();
+   const serviceId=String(process.env.RENDER_SERVICE_ID||'srv-dccenck0916s73fh49v0').trim();
+   if(!token){res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'Render API Token未配置'}));}
+   try{
+     for(const key of ['GATE_API_KEY','GATE_API_SECRET']){
+       const rr=await fetch('https://api.render.com/v1/services/'+encodeURIComponent(serviceId)+'/env-vars/'+encodeURIComponent(key),{method:'DELETE',headers:{accept:'application/json',authorization:'Bearer '+token}});
+       if(!rr.ok && rr.status!==404) throw Error('Render删除 '+key+' 失败 HTTP '+rr.status);
+     }
+     state.account={connected:false,mode:'未配置',spotUSDT:0,futuresUSDT:0,totalUSDT:0,updatedAt:Date.now(),error:null};
+     res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true}));
+   }catch(e){res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:String(e.message||e).slice(0,180)}));}
+ }
+ if(u.pathname==='/api/live/toggle'&&req.method==='POST'){
+  if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
+  if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
+  if(state.liveBusy||state.positions.length){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
+  const minCapital=5;
+  const spotAvailable=n(state.account.spotUSDT), futuresAvailable=n(state.account.futuresUSDT);
+  if(Math.min(spotAvailable,futuresAvailable)<minCapital){
+    const missing=Math.min(spotAvailable,futuresAvailable);
+    res.writeHead(409,{'content-type':'application/json'});
+    return res.end(JSON.stringify({ok:false,error:'可用双边资金不足，至少需要5 USDT'}));
+  }
+  state.liveTrading=true;state.liveError=null;
+  return res.end(JSON.stringify({ok:true,message:'实盘已开启；资金满足即可开始，安全清理检查放到下单与成交过程中处理。'}))
+}
+if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
+ if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.positions=[];state.reservedCapital=0;state.trades=[];return res.end(JSON.stringify({ok:true}))}
+ if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;state.positions=[];state.reservedCapital=0;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
+ res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
+}).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
+
+scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);setInterval(()=>{ if(marketCache.size) publishMarketCache(true); },1000);
