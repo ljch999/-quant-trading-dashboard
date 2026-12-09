@@ -146,7 +146,7 @@ function contractQty(r,notional){
 }
 async function executeLiveOpen(r){
   if(!liveTradingAllowed()) return false;
-  const notional=Math.min(state.account.spotUSDT,state.account.futuresUSDT)*0.10;
+  const notional=Math.min(state.account.spotUSDT,state.account.futuresUSDT);
   if(notional<5) throw Error('可用双边余额不足，至少需要5 USDT');
   const spotAmount=notional/Math.max(r.spotAsk,0.00000001);
   const qty=contractQty(r,notional);
