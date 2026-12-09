@@ -2,3 +2,40 @@
 .analysisRow{display:grid;grid-template-columns:1fr auto;gap:3px 12px;padding:10px 0;border-bottom:1px solid #eef0f3}.analysisRow:last-child{border-bottom:0}.analysisRow span{font-weight:600}.analysisRow b{font-size:14px}.analysisRow small{grid-column:1/-1;color:#8a9099;font-size:12px}.analysis .sectionTitle span{font-size:12px;color:#4aa879}
 .scoreGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.scoreGrid>div{padding:12px;border-radius:10px;background:rgba(255,255,255,.04)}.scoreGrid small{display:block;opacity:.7;margin-bottom:5px}.scoreGrid b{font-size:20px}
 .bottom-nav{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(560px,100%);height:64px;background:rgba(255,255,255,.97);border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:env(safe-area-inset-bottom)}.bottom-nav-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#7d838b;text-decoration:none;font-size:11px}.bottom-nav-item span{font-size:20px}.bottom-nav-item.active{color:var(--blue)}body{padding-bottom:72px}.aiPage{min-height:100vh}.aiIntro p{margin:7px 0 0;color:var(--muted);line-height:1.6}.chat{height:calc(100vh - 235px);min-height:360px;overflow:auto;padding:10px 12px}.bubble{max-width:86%;margin:8px 0;padding:10px 12px;border-radius:12px;line-height:1.6;font-size:13px;word-break:break-word}.bubble.user{margin-left:auto;background:var(--blue);color:#fff}.bubble.assistant{margin-right:auto;background:#fff;border:1px solid var(--line)}.aiComposer{position:sticky;bottom:64px;z-index:10}.aiComposer textarea{width:100%;resize:none;border:1px solid #dfe3e8;border-radius:10px;padding:10px;font:inherit;outline:0}.composerRow{display:flex;gap:8px}.composerRow button{flex:1;height:42px;border:0;border-radius:9px;margin-top:8px;font-weight:800}.composerRow #send{background:var(--blue);color:#fff}.composerRow .ghost{background:#f2f4f6;color:#333}
+/* AI 第二页：ChatGPT 风格独立界面 */
+.aiBody{background:#fff;padding-bottom:70px}
+.aiPage{max-width:720px;margin:auto;min-height:calc(100vh - 64px);padding:0 0 116px}
+.aiHeader{height:58px;padding:0 14px;border-bottom:1px solid #ececec;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);display:grid;grid-template-columns:42px 1fr 42px;align-items:center;position:sticky;top:0;z-index:15}
+.aiTitle{text-align:center;line-height:1.2}
+.aiTitle b{display:block;font-size:16px}
+.aiTitle span{display:block;font-size:10px;color:#8b8b8b;margin-top:2px}
+.aiIconBtn{width:36px;height:36px;border:0;background:transparent;border-radius:9px;font-size:24px;color:#333;cursor:pointer}
+.aiIconBtn:active{background:#f1f1f1}
+.aiHeader #clear{font-size:25px}
+.aiHeader #newChat{font-size:27px}
+.aiPage .chat{height:auto;min-height:calc(100vh - 220px);overflow:visible;padding:0 0 20px}
+.aiWelcome{max-width:620px;margin:0 auto;padding:18vh 22px 80px;text-align:center}
+.aiWelcome .aiLogo{width:54px;height:54px;border-radius:18px;margin:0 auto 18px;display:grid;place-items:center;background:#111;color:#fff;font-size:25px}
+.aiWelcome h2{margin:0 0 8px;font-size:25px;font-weight:650}
+.aiWelcome p{margin:0;color:#777;line-height:1.6}
+.aiWelcome .suggestions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:28px;text-align:left}
+.aiWelcome .suggestion{border:1px solid #e7e7e7;border-radius:14px;padding:13px;background:#fff;color:#444;cursor:pointer}
+.aiWelcome .suggestion b{display:block;font-size:13px;margin-bottom:3px}
+.aiWelcome .suggestion span{font-size:11px;color:#888}
+.aiMessage{display:flex;gap:12px;padding:18px 18px;line-height:1.7}
+.aiMessage.user{background:#f7f7f7}
+.aiMessage.assistant{background:#fff}
+.aiAvatar{flex:0 0 30px;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:#111;color:#fff;font-size:15px;margin-top:1px}
+.aiMessage.user .aiAvatar{background:#e4e4e4;color:#333}
+.aiMessageContent{min-width:0;white-space:pre-wrap;word-break:break-word;font-size:14px}
+.aiComposer{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:min(720px,100%);padding:10px 14px 12px;background:linear-gradient(to bottom,rgba(255,255,255,0),#fff 22%);z-index:14}
+.composerBox{display:flex;align-items:flex-end;gap:8px;border:1px solid #d9d9d9;border-radius:18px;background:#fff;padding:8px 8px 8px 15px;box-shadow:0 3px 14px rgba(0,0,0,.06)}
+.composerBox:focus-within{border-color:#bdbdbd;box-shadow:0 3px 18px rgba(0,0,0,.09)}
+.aiComposer textarea{flex:1;width:100%;max-height:150px;resize:none;border:0;outline:0;background:transparent;padding:7px 0;font:14px/1.5 inherit;color:#222}
+.aiComposer textarea::placeholder{color:#999}
+.sendBtn{flex:0 0 36px;width:36px;height:36px;border:0;border-radius:50%;background:#111;color:#fff;font-size:20px;line-height:1;cursor:pointer}
+.sendBtn:disabled{background:#d5d5d5;color:#888}
+.composerHint{text-align:center;color:#999;font-size:9px;padding-top:5px}
+.typing{color:#888}
+@media(max-width:520px){.aiWelcome{padding-top:14vh}.aiWelcome h2{font-size:23px}.aiWelcome .suggestions{grid-template-columns:1fr}.aiMessage{padding:16px 14px}.aiMessageContent{font-size:14px}}
+@media(min-width:721px){.aiBody{padding-bottom:20px}.bottom-nav{bottom:0}}
