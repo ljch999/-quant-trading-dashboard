@@ -341,7 +341,7 @@ trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString(
 refresh();setInterval(refresh,2000);
 </script></body></html>`;
 
-http.createServer((req,res)=>{
+http.createServer(async (req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}
  if(u.pathname==='/api/gate/connect'&&req.method==='POST'){
