@@ -321,7 +321,7 @@ function updateOneMarket(symbol){
   if(!usdtPair(symbol)||!futuresContracts.has(symbol))return null;
   const r=buildMarket(symbol); marketCache.set(symbol,r); publishMarketCache(); return r;
 }
-async function tradeSymbol(r){
+async async function tradeSymbol(r){
   if(!r||!r.dataComplete||liveTradeLock)return;
   if(state.position){
     if(state.position.symbol!==r.symbol)return;
@@ -350,9 +350,10 @@ async function trade(){
     const r=marketCache.get(state.position.symbol); if(r)await tradeSymbol(r); return;
   }
   if(state.liveTrading&&!state.liveBusy){
-    const candidates=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete&&x.fundingSoon).sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net);
-    const r=(candidates.length?candidates:[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete))
-      .sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net)[0];
+    const all=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete);
+    const priority=all.filter(x=>x.fundingSoon||x.net>=OPEN_NET*2)
+      .sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net);
+    const r=(priority.length?priority:all.sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net))[0];
     if(r)await tradeSymbol(r);
   }
 }
