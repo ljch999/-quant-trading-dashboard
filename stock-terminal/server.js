@@ -35,8 +35,10 @@ function scheduleRefresh(){
 }
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
+let runtimeGate={key:'',secret:''};
 function gateCredential(name){
-  const raw=String(process.env[name]??'').replace(/^\uFEFF/,'').trim();
+  const runtime=name==='GATE_API_KEY'?runtimeGate.key:runtimeGate.secret;
+  const raw=String(runtime||process.env[name]??'').replace(/^\uFEFF/,'').trim();
   if((raw.startsWith('"')&&raw.endsWith('"'))||(raw.startsWith("'")&&raw.endsWith("'"))) return raw.slice(1,-1).trim();
   return raw;
 }
@@ -273,7 +275,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 <div class="box"><div class="muted">累计盈亏</div><div id="pnl" class="big">+0.0000 USDT</div></div>
 <div class="box"><div class="muted">实时状态</div><div id="status" class="big">连接中</div></div></div>
 <div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
-<div class="panel"><div class="title">Gate真实账户</div><div class="pad">现货可用 <b id="spotBal">--</b> USDT　合约可用 <b id="futBal">--</b> USDT　<span id="acctMsg" class="muted">读取中…</span><br><span class="muted">当前版本只读取真实余额和行情，实盘下单保持关闭。</span></div></div>
+<div class="panel"><div class="title">Gate账户连接</div><div class="pad"><div style="display:grid;gap:8px;max-width:520px"><input id="gateKey" type="text" placeholder="Gate API Key" autocomplete="off"><input id="gateSecret" type="password" placeholder="Gate API Secret" autocomplete="off"><button onclick="connectGate()">连接 Gate</button><span id="gateConnectMsg" class="muted">填写 Key 和 Secret 后连接</span></div><br>现货可用 <b id="spotBal">--</b> USDT　合约可用 <b id="futBal">--</b> USDT　<span id="acctMsg" class="muted">读取中…</span><br><span class="muted">当前版本只读取真实余额和行情，实盘下单保持关闭。</span></div></div>
 <div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
 </section>
 <section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>现货买一</th><th>现货卖一</th><th>合约买一</th><th>合约卖一</th><th>毛价差</th><th>扣费后</th><th>24H成交量</th><th>24H涨跌</th><th>资金费率</th><th>资金倒计时</th><th>状态</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
@@ -284,6 +286,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 let open=true,lastMarketSignature='',lastMarketRender=0;
 function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
 function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
+async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在连接…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?'Gate 已连接，正在读取真实余额':('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
 async function resetAll(){refresh()}
 async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
@@ -304,6 +307,9 @@ refresh();setInterval(refresh,2000);
 http.createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost');
  if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}
+ if(u.pathname==='/api/gate/connect'&&req.method==='POST'){
+   let raw='';req.on('data',d=>raw+=d);req.on('end',async()=>{try{const v=JSON.parse(raw||'{}');runtimeGate={key:String(v.key||'').trim(),secret:String(v.secret||'').trim()};await refreshAccount();res.writeHead(state.account.connected?200:401,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({ok:state.account.connected,error:state.account.error||null}));}catch(e){res.writeHead(400,{'content-type':'application/json'});res.end(JSON.stringify({ok:false,error:String(e.message||e)}));}});return;
+ }
  if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
  if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
