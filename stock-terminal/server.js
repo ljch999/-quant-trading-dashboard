@@ -40,7 +40,7 @@ function gatePrivate(method,path,query='',body=''){
   if(!key||!secret) throw Error('Gate API未配置');
   const ts=Math.floor(Date.now()/1000).toString();
   const bodyHash=crypto.createHash('sha512').update(body).digest('hex');
-  const signString=method+'\\n'+path+'\\n'+query+'\\n'+bodyHash+'\\n'+ts;
+  const signString=method+'\n'+path+'\n'+query+'\n'+bodyHash+'\n'+ts;
   const sign=crypto.createHmac('sha512',secret).update(signString).digest('hex');
   return {KEY:key,Timestamp:ts,SIGN:sign};
 }
