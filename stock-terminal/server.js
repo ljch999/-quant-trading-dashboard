@@ -35,13 +35,19 @@ function scheduleRefresh(){
 }
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
+function gateCredential(name){
+  const raw=String(process.env[name]||'').replace(/^\\uFEFF/,'').trim();
+  if((raw.startsWith('"')&&raw.endsWith('"'))||(raw.startsWith("'")&&raw.endsWith("'"))) return raw.slice(1,-1).trim();
+  return raw;
+}
 function gatePrivate(method,path,query='',body=''){
-  const key=String(process.env.GATE_API_KEY||'').trim(), secret=String(process.env.GATE_API_SECRET||'').trim();
+  const key=gateCredential('GATE_API_KEY'), secret=gateCredential('GATE_API_SECRET');
   if(!key||!secret) throw Error('Gate API未配置');
   const ts=Math.floor(Date.now()/1000).toString();
-  const bodyHash=crypto.createHash('sha512').update(body).digest('hex');
-  const signString=method+'\n'+path+'\n'+query+'\n'+bodyHash+'\n'+ts;
-  const sign=crypto.createHmac('sha512',secret).update(signString).digest('hex');
+  const payload=String(body||'');
+  const bodyHash=crypto.createHash('sha512').update(payload,'utf8').digest('hex');
+  const signString=[method.toUpperCase(),path,query,bodyHash,ts].join('\n');
+  const sign=crypto.createHmac('sha512',secret).update(signString,'utf8').digest('hex');
   return {KEY:key,Timestamp:ts,SIGN:sign};
 }
 async function gatePrivateGet(path,query=''){
