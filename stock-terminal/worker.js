@@ -10,7 +10,8 @@ const AT=(c,n=14)=>{if(c.length<n+1)return 0;let z=0;for(let i=c.length-n;i<c.le
 const add=(text,pnl=0)=>{s.orders.push({time:new Date().toLocaleTimeString("zh-CN"),text,pnl});s.orders=s.orders.slice(-50)};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function decide(frames,p){
- const info={},candidates=[],weights={"5m":1,"15m":1.2,"30m":1.05},shortTfs=["5m","15m","30m"];\n let metaRegime="mixed",transitionMode=false,transitionConflict=false,volatilityExpansion=false,dir5=0,dir15=0;
+ const info={},candidates=[],weights={"5m":1,"15m":1.2,"30m":1.05},shortTfs=["5m","15m","30m"];
+ let metaRegime="mixed",transitionMode=false,transitionConflict=false,volatilityExpansion=false,dir5=0,dir15=0;
  for(const tf of Object.keys(frames)){
   const x=frames[tf],C=x.map(z=>z.c),close=C.at(-1),prev=C.at(-2);if(!close||!prev||C.length<30)continue;
   const e20=E(C,20),e50=E(C,50),rsi=RS(C),atr=AT(x),avgV=x.slice(-20).reduce((v,z)=>v+(+z.v||0),0)/20,volNow=+x.at(-1).v||0;
