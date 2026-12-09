@@ -62,15 +62,10 @@ async function getBalance(){
   return {spotUsdt,futuresTotal,futuresAvailable,total:spotUsdt+futuresTotal,updatedAt:now()};
 }
 async function getAllContracts(){
-  const out=[]; let offset=0; const limit=1000;
-  while(true){
-    const batch=await gate("GET","/futures/usdt/contracts",{query:`limit=${limit}&offset=${offset}`});
-    out.push(...batch);
-    if(!Array.isArray(batch)||batch.length<limit) break;
-    offset+=limit;
-    if(offset>20000) break;
-  }
-  return out.filter(x=>x.status==="trading"&&!x.in_delisting);
+  // Gate's current API accepts the contracts collection without pagination.
+  // Avoid sending optional limit/offset parameters that can trigger INVALID_PARAM_VALUE.
+  const batch=await gate("GET","/futures/usdt/contracts");
+  return (Array.isArray(batch)?batch:[]).filter(x=>x.status==="trading"&&!x.in_delisting);
 }
 async function scan(){
   if(state.scanning)return state.opportunities;
@@ -118,7 +113,6 @@ async function scan(){
     state.opportunities=rows.slice(0,200);
     state.scannedContracts=contracts.length;
     state.lastScan=now();
-    if(creds().key&&creds().secret) state.totalBalance=await getBalance();
     return state.opportunities;
   }catch(e){
     state.lastError=e.message;
