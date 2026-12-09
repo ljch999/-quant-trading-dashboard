@@ -24,7 +24,7 @@ const state={
 const spot=new Map();
 const futures=new Map();
 const futuresContracts=new Map();
-let spotWS=null,futuresWS=null,reconnectTimer=null;
+let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function usdtPair(s){
@@ -109,6 +109,9 @@ function trade(){
 }
 
 function closeWS(){
+  wsGeneration++;
+  clearTimeout(reconnectTimer);
+  reconnectTimer=null;
   for(const w of [spotWS,futuresWS])try{w&&w.close()}catch(e){}
   spotWS=futuresWS=null;state.wsConnected=false;
 }
@@ -123,43 +126,54 @@ function connectWS(force=false){
   const pairs=[...futuresContracts.keys()].filter(usdtPair);
   if(!pairs.length)return;
   const key=pairs.join(',');
-  if(!force && key===wsPairsKey && spotWS && futuresWS && spotWS.readyState===1 && futuresWS.readyState===1) return;
+  if(!force && key===wsPairsKey && spotWS?.readyState===1 && futuresWS?.readyState===1) return;
+  clearTimeout(reconnectTimer);
+  wsGeneration++;
+  const generation=wsGeneration;
+  for(const w of [spotWS,futuresWS])try{w&&w.close()}catch(e){}
+  spotWS=futuresWS=null;
+  state.wsConnected=false;
   wsPairsKey=key;
-  closeWS();
+  let spotOpen=false,futuresOpen=false;
+  const sync=()=>{state.wsConnected=spotOpen&&futuresOpen;};
   function open(url,channel,kind){
-    const ws=new WebSocket(url);
-    ws.on('open',()=>subscribe(ws,channel,pairs));
+    const ws=new WebSocket(url,{handshakeTimeout:8000});
+    ws.on('open',()=>{ if(generation!==wsGeneration)return; if(kind==='spot')spotOpen=true;else futuresOpen=true; sync(); subscribe(ws,channel,pairs); });
     ws.on('message',raw=>{
+      if(generation!==wsGeneration)return;
       try{
         const m=JSON.parse(raw.toString());
         if(m.event!=='update'||!m.result)return;
         const rows=Array.isArray(m.result)?m.result:[m.result];
         for(const r of rows){
-          const symbol=r.currency_pair||r.contract;
-          if(!symbol)continue;
+          const symbol=r.currency_pair||r.s||r.contract;
+          if(!symbol || !usdtPair(symbol))continue;
           const map=kind==='spot'?spot:futures;
           const old=map.get(symbol)||{};
+          const ask=Number(r.a), bid=Number(r.b), last=Number(r.last);
           map.set(symbol,{...old,
-            lowest_ask:n(r.a)||old.lowest_ask,
-            highest_bid:n(r.b)||old.highest_bid,
-            last:n(r.last)||old.last,
-            currency_pair:symbol,contract:symbol
+            lowest_ask:Number.isFinite(ask)&&ask>0?ask:old.lowest_ask,
+            highest_bid:Number.isFinite(bid)&&bid>0?bid:old.highest_bid,
+            last:Number.isFinite(last)&&last>0?last:old.last,
+            currency_pair:symbol,contract:symbol,
+            wsUpdatedAt:Date.now()
           });
         }
         rebuild();trade();state.wsLastUpdate=Date.now();state.error=null;
-      }catch(e){}
+      }catch(e){ state.error='Gate实时数据解析异常'; }
     });
-    ws.on('error',()=>{state.wsConnected=false});
+    ws.on('error',()=>{ if(generation===wsGeneration){ if(kind==='spot')spotOpen=false;else futuresOpen=false; sync(); }});
     ws.on('close',()=>{
-      state.wsConnected=false;
+      if(generation!==wsGeneration)return;
+      if(kind==='spot')spotOpen=false;else futuresOpen=false;
+      sync();
       clearTimeout(reconnectTimer);
-      reconnectTimer=setTimeout(()=>connectWS(true),2000);
+      reconnectTimer=setTimeout(()=>connectWS(true),3000);
     });
     return ws;
   }
   spotWS=open('wss://api.gateio.ws/ws/v4/','spot.book_ticker','spot');
   futuresWS=open('wss://fx-ws.gateio.ws/v4/ws/usdt','futures.book_ticker','futures');
-  setTimeout(()=>state.wsConnected=!!(spotWS&&futuresWS&&spotWS.readyState===1&&futuresWS.readyState===1),1200);
 }
 
 async function scan(){
@@ -208,7 +222,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 <section id="p4" class="page"><div class="panel empty">第四页暂时空着</div></section></main>
 <nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">＋<br>第三页</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
 <script>
-let open=true;
+let open=true,lastMarketSignature='',lastMarketRender=0;
 function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
 function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
 async function resetAll(){await fetch('/api/reset',{method:'POST'});refresh()}
@@ -217,11 +231,15 @@ function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=M
 async function refresh(){try{const s=await(await fetch('/api/state?t='+Date.now())).json();
 total.textContent=s.totalCapital.toFixed(2)+' USDT';arb.textContent=s.arbitrageCapital.toFixed(2)+' USDT';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
-markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="8">暂无币种</td></tr>';
+const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.net+':'+x.funding+':'+x.decision).join('|');
+if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
+  lastMarketSignature=marketSignature; lastMarketRender=Date.now();
+  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="8">暂无币种</td></tr>';
+}
 scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
 trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
 }catch(e){}}
-refresh();setInterval(refresh,1500);setInterval(()=>{document.querySelectorAll('#markets tr').forEach(()=>{})},500);
+refresh();setInterval(refresh,2000);
 </script></body></html>`;
 
 http.createServer((req,res)=>{
