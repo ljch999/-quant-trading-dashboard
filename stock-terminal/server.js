@@ -290,23 +290,45 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 <div class="box"><div class="muted">累计盈亏</div><div id="pnl" class="big">+0.0000 USDT</div></div>
 <div class="box"><div class="muted">实时状态</div><div id="status" class="big">连接中</div></div></div>
 <div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
-<div class="panel"><div class="title">Gate账户连接</div><div class="pad"><div style="display:grid;gap:8px;max-width:520px"><input id="gateKey" type="text" placeholder="Gate API Key" autocomplete="off"><input id="gateSecret" type="password" placeholder="Gate API Secret" autocomplete="off"><button onclick="connectGate()">连接 Gate</button><span id="gateConnectMsg" class="muted">填写 Key 和 Secret 后连接</span></div><br>现货可用 <b id="spotBal">--</b> USDT　合约可用 <b id="futBal">--</b> USDT　<span id="acctMsg" class="muted">读取中…</span><br><span class="muted">当前版本只读取真实余额和行情，实盘下单保持关闭。</span></div></div>
+
 <div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
 </section>
 <section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>现货买一</th><th>现货卖一</th><th>合约买一</th><th>合约卖一</th><th>毛价差</th><th>扣费后</th><th>24H成交量</th><th>24H涨跌</th><th>资金费率</th><th>资金倒计时</th><th>状态</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
-<section id="p3" class="page"><div class="panel empty">第三页暂时空着</div></section>
+<section id="p3" class="page">
+<div class="panel"><div class="title">Gate 账户连接 <span id="savedBadge" class="muted">检查中…</span></div>
+<div class="pad">
+  <div id="savedAccount" style="display:none">
+    <div style="font-size:18px;font-weight:700" class="green">Gate 已连接</div>
+    <div class="muted" style="margin-top:6px">已保存的账户会在以后打开网站时自动使用，不再重复填写。</div>
+    <div style="margin-top:12px">现货可用 <b id="spotBal">--</b> USDT　合约可用 <b id="futBal">--</b> USDT　总计 <b id="savedTotal">--</b> USDT</div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="showGateForm()">更换账户</button><button onclick="disconnectGate()">断开连接</button></div>
+  </div>
+  <div id="gateForm">
+    <div class="muted" style="margin-bottom:8px">首次连接只需要填写一次。密钥不会显示在页面上。</div>
+    <div style="display:grid;gap:8px;max-width:520px">
+      <input id="gateKey" type="text" placeholder="Gate API Key" autocomplete="off">
+      <input id="gateSecret" type="password" placeholder="Gate API Secret" autocomplete="off">
+      <button onclick="connectGate()">连接并保存</button>
+      <span id="gateConnectMsg" class="muted">连接后自动保存到服务器。</span>
+    </div>
+  </div>
+</div></div>
+<div class="panel"><div class="title">连接状态</div><div class="pad"><span id="acctMsg" class="muted">读取中…</span></div></div>
+</section>
 <section id="p4" class="page"><div class="panel empty">第四页暂时空着</div></section></main>
-<nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">＋<br>第三页</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
+<nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">◉<br>Gate</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
 <script>
 let open=true,lastMarketSignature='',lastMarketRender=0;
 function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
 function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
-async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在连接…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?(j.persisted?'Gate 已连接并已保存到 Render，正在部署':'Gate 已连接，正在读取真实余额'):('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
+function showGateForm(){document.getElementById('savedAccount').style.display='none';document.getElementById('gateForm').style.display='block';document.getElementById('gateConnectMsg').textContent='重新填写后会覆盖当前连接。'}
+async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在验证并保存…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?(j.persisted?'Gate 已连接并保存，部署完成后以后无需再次填写':'Gate 已连接，正在保存'):('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
+async function disconnectGate(){if(!confirm('确定断开 Gate 账户连接吗？'))return;try{const r=await fetch('/api/gate/disconnect',{method:'POST'});const j=await r.json();if(j.ok){showGateForm();document.getElementById('gateKey').value='';document.getElementById('gateSecret').value='';document.getElementById('gateConnectMsg').textContent='已断开连接';}else document.getElementById('gateConnectMsg').textContent='断开失败：'+(j.error||'未知错误');await refresh()}catch(e){document.getElementById('gateConnectMsg').textContent='断开失败：'+e.message}}
 async function resetAll(){refresh()}
 async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
 async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
-total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?'Gate账户已连接 · 实盘下单关闭':'Gate账户未连接 · 实盘下单关闭';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';savedTotal.textContent=s.account.connected?s.account.totalUSDT.toFixed(2):'--';savedAccount.style.display=s.account.connected?'block':'none';gateForm.style.display=s.account.connected?'none':'block';savedBadge.textContent=s.account.connected?'已保存连接':'未连接';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?'Gate账户已连接 · 实盘下单关闭':'Gate账户未连接 · 实盘下单关闭';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
@@ -349,6 +371,20 @@ http.createServer((req,res)=>{
      }
    });
    return;
+ }
+ if(u.pathname==='/api/gate/disconnect'&&req.method==='POST'){
+   runtimeGate={key:'',secret:''};
+   const token=String(process.env.RENDER_API_TOKEN||'').trim();
+   const serviceId=String(process.env.RENDER_SERVICE_ID||'srv-dccenck0916s73fh49v0').trim();
+   if(!token){res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'Render API Token未配置'}));}
+   try{
+     for(const key of ['GATE_API_KEY','GATE_API_SECRET']){
+       const rr=await fetch('https://api.render.com/v1/services/'+encodeURIComponent(serviceId)+'/env-vars/'+encodeURIComponent(key),{method:'DELETE',headers:{accept:'application/json',authorization:'Bearer '+token}});
+       if(!rr.ok && rr.status!==404) throw Error('Render删除 '+key+' 失败 HTTP '+rr.status);
+     }
+     state.account={connected:false,mode:'未配置',spotUSDT:0,futuresUSDT:0,totalUSDT:0,updatedAt:Date.now(),error:null};
+     res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true}));
+   }catch(e){res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:String(e.message||e).slice(0,180)}));}
  }
  if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
