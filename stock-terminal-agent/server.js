@@ -38,7 +38,7 @@ async function gate(method,path,{query="",body=null,auth=false}={}){
   const qs=query||"";
   const url=HOST+PREFIX+path+(qs?"?"+qs:"");
   const raw=body==null?"":JSON.stringify(body);
-  const headers={"Accept":"application/json","Content-Type":"application/json"};
+  const headers={"Accept":"application/json","Content-Type":"application/json","X-Gate-Size-Decimal":"1"};
   if(auth) Object.assign(headers,sign(method,path,qs,raw));
   const r=await fetch(url,{method,headers,body:raw||undefined});
   const txt=await r.text();
@@ -66,6 +66,13 @@ async function getAllContracts(){
   // Avoid sending optional limit/offset parameters that can trigger INVALID_PARAM_VALUE.
   const batch=await gate("GET","/futures/usdt/contracts");
   return (Array.isArray(batch)?batch:[]).filter(x=>x.status==="trading"&&!x.in_delisting);
+}
+async function updateBalance(){
+  try{
+    if(creds().key&&creds().secret) state.totalBalance=await getBalance();
+  }catch(e){
+    state.lastError=e.message;
+  }
 }
 async function scan(){
   if(state.scanning)return state.opportunities;
@@ -95,6 +102,9 @@ async function scan(){
       const minutes=seconds/60;
       const spotFee=0.001;
       const futFee=n(c.taker_fee_rate)||0.00075;
+      const multiplier=Math.abs(n(c.quanto_multiplier)||1);
+      const minSize=n(c.order_size_min);
+      const maxSize=n(c.order_size_max);
       const entrySpread=Math.max(0,(futBid-spotAsk)/spotAsk);
       const roundTripFees=2*spotFee+2*futFee;
       const netRate=rate-roundTripFees-entrySpread;
@@ -105,6 +115,9 @@ async function scan(){
         spotAsk,spotBid,futBid,futAsk,
         basis:(futBid-spotAsk)/spotAsk,
         estimatedNetRate:netRate,
+        quantoMultiplier:multiplier,
+        orderSizeMin:minSize,
+        orderSizeMax:maxSize,
         estimatedNetPct:Number((netRate*100).toFixed(4)),
         score: (minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)
       });
@@ -126,18 +139,45 @@ async function placeFundingArb(o){
   const bal=await getBalance();
   const available=n(bal?.spotUsdt);
   if(available<=0)throw new Error("USDT 可用余额不足");
-  const notional=Math.max(5,available/Math.max(1,state.config.maxConcurrent));
-  const qty=notional/n(o.spotAsk);
-  if(!Number.isFinite(qty)||qty<=0)throw new Error("无法计算下单数量");
-  // Positive funding: buy spot + short perpetual. Both legs are market IOC.
-  const spot=await gate("POST","/spot/orders",{auth:true,body:{
-    currency_pair:o.pair,type:"market",account:"spot",side:"buy",amount:qty.toString()
-  }});
+  const notional=Math.max(5,Math.min(available/Math.max(1,state.config.maxConcurrent),available*0.45));
+  if(notional<=0)throw new Error("USDT 可用余额不足");
   const contract=o.pair;
-  const size=Math.max(1,Math.floor(notional/Math.max(1,n(o.futBid))));
-  const fut=await gate("POST","/futures/usdt/orders",{auth:true,body:{
-    contract,size:-size,price:"0",tif:"ioc",text:"t-arb-"+Date.now()
+  const multiplier=Math.abs(n(o.quantoMultiplier)||1);
+  const rawSize=notional/(Math.max(1,n(o.futBid))*multiplier);
+  const minSize=Math.max(0,n(o.orderSizeMin));
+  const maxSize=Math.max(0,n(o.orderSizeMax));
+  let size=Math.floor(rawSize);
+  if(minSize>0) size=Math.max(size,Math.ceil(minSize));
+  if(maxSize>0) size=Math.min(size,Math.floor(maxSize));
+  if(!Number.isFinite(size)||size<=0)throw new Error("资金不足以满足该合约最小下单张数");
+  const actualNotional=size*multiplier*Math.max(1,n(o.futBid));
+  if(actualNotional>available*0.9)throw new Error("合约最小下单规模超过安全资金上限");
+  // Positive funding: buy spot with quote USDT + short perpetual.
+  // If the second leg fails, immediately unwind the first leg.
+  const spot=await gate("POST","/spot/orders",{auth:true,body:{
+    currency_pair:o.pair,type:"market",account:"spot",side:"buy",
+    amount:actualNotional.toFixed(8),time_in_force:"ioc"
   }});
+  try{
+    const fut=await gate("POST","/futures/usdt/orders",{auth:true,body:{
+      contract,size:-size,price:"0",tif:"ioc",text:"t-arb-"+Date.now()
+    }});
+    if(fut?.status==="cancelled"||fut?.finish_as==="cancelled"){
+      throw new Error("合约腿未成交，已准备撤销现货腿");
+    }
+    const trade={id:Date.now().toString(),pair:o.pair,notional:actualNotional,spotOrder:spot?.id||null,futuresOrder:fut?.id||null,fundingAt:o.nextFundingAt,status:"OPEN",createdAt:now()};
+    state.trades.unshift(trade); state.trades=state.trades.slice(0,100);
+    return trade;
+  }catch(e){
+    const filledBase=n(spot?.filled_amount)||n(spot?.amount)*n(spot?.fill_price);
+    if(filledBase>0){
+      try{await gate("POST","/spot/orders",{auth:true,body:{
+        currency_pair:o.pair,type:"market",account:"spot",side:"sell",
+        amount:filledBase.toFixed(12),time_in_force:"ioc"
+      }})}catch(rollback){state.lastError="套利第二腿失败，现货回滚也失败："+rollback.message}
+    }
+    throw e;
+  }
   const trade={id:Date.now().toString(),pair:o.pair,notional,spotOrder:spot?.id||null,futuresOrder:fut?.id||null,fundingAt:o.nextFundingAt,status:"OPEN",createdAt:now()};
   state.trades.unshift(trade); state.trades=state.trades.slice(0,100);
   return trade;
@@ -180,8 +220,12 @@ async function worker(){
   }catch(e){state.lastError=e.message}
 }
 setInterval(worker,2000);
+updateBalance();
 
-app.get("/api/state",(req,res)=>res.json({...state,connected:!!(creds().key&&creds().secret)}));
+app.get("/api/state",async(req,res)=>{
+  await updateBalance();
+  res.json({...state,connected:!!(creds().key&&creds().secret)});
+});
 app.get("/api/balance",async(req,res)=>{try{res.json(await getBalance())}catch(e){res.status(400).json({error:e.message})}});
 app.get("/api/scan",async(req,res)=>{try{res.json({opportunities:await scan(),scannedContracts:state.scannedContracts,lastScan:state.lastScan})}catch(e){res.status(400).json({error:e.message})}});
 app.post("/api/toggle",(req,res)=>{state.enabled=!!req.body?.enabled;res.json({enabled:state.enabled})});
@@ -191,7 +235,9 @@ app.post("/api/connect",async(req,res)=>{
   const old=runtimeCreds; runtimeCreds={key,secret};
   try{
     await gate("GET","/spot/accounts",{auth:true});
-    res.json({connected:true,message:"Gate API 验证成功；本次会话已保存，页面可本地记住输入。"});
+    await gate("GET","/futures/usdt/accounts",{auth:true});
+    state.totalBalance=await getBalance();
+    res.json({connected:true,message:"Gate API 验证成功；真实余额已读取。长期使用请把 Key/Secret 配置到 Render 环境变量。"});
   }catch(e){runtimeCreds=old;res.status(401).json({connected:false,error:e.message})}
 });
 app.post("/api/trade",async(req,res)=>{try{res.json(await placeFundingArb(req.body))}catch(e){res.status(400).json({error:e.message})}});
