@@ -63,6 +63,20 @@ async function gatePrivateGet(path,query=''){
     return JSON.parse(body);
   }finally{clearTimeout(t)}
 }
+async function persistGateToRender(){
+  const token=String(process.env.RENDER_API_TOKEN||'').trim();
+  if(!token) throw Error('网站还没有配置Render API Token');
+  const serviceId=String(process.env.RENDER_SERVICE_ID||'srv-dccenck0916s73fh49v0').trim();
+  const base='https://api.render.com/v1/services/'+encodeURIComponent(serviceId)+'/env-vars/';
+  for(const [key,value] of [['GATE_API_KEY',runtimeGate.key],['GATE_API_SECRET',runtimeGate.secret]]){
+    const r=await fetch(base+encodeURIComponent(key),{method:'PUT',headers:{accept:'application/json','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({value})});
+    if(!r.ok){const body=await r.text();throw Error('Render保存失败 HTTP '+r.status+(body?' '+body.slice(0,120):''));}
+  }
+  const d=await fetch('https://api.render.com/v1/services/'+encodeURIComponent(serviceId)+'/deploys',{method:'POST',headers:{accept:'application/json','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({deployMode:'build_and_deploy'})});
+  if(!d.ok){const body=await d.text();throw Error('Render部署失败 HTTP '+d.status+(body?' '+body.slice(0,120):''));}
+  return true;
+}
+
 async function refreshAccount(){
   if(!gateCredential('GATE_API_KEY')||!gateCredential('GATE_API_SECRET')){state.account={...state.account,connected:false,mode:'未配置',error:'请在网站填写Gate API Key和Secret'};console.log('Gate account auth: NOT_CONFIGURED');return}
   try{
@@ -286,7 +300,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 let open=true,lastMarketSignature='',lastMarketRender=0;
 function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
 function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
-async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在连接…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?'Gate 已连接，正在读取真实余额':('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
+async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在连接…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?(j.persisted?'Gate 已连接并已保存到 Render，正在部署':'Gate 已连接，正在读取真实余额'):('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
 async function resetAll(){refresh()}
 async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
@@ -315,8 +329,19 @@ http.createServer((req,res)=>{
        const v=JSON.parse(raw||'{}');
        runtimeGate={key:String(v.key||'').trim(),secret:String(v.secret||'').trim()};
        await refreshAccount();
-       res.writeHead(state.account.connected?200:401,{'content-type':'application/json','cache-control':'no-store'});
-       res.end(JSON.stringify({ok:state.account.connected,error:state.account.error||null}));
+       if(!state.account.connected){
+         res.writeHead(401,{'content-type':'application/json','cache-control':'no-store'});
+         return res.end(JSON.stringify({ok:false,error:state.account.error||'Gate连接失败'}));
+       }
+       try{
+         await persistGateToRender();
+         res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+         res.end(JSON.stringify({ok:true,persisted:true,message:'Gate已连接并已保存到Render，正在部署'}));
+       }catch(e){
+         const safe=String(e?.message||e).slice(0,180);
+         res.writeHead(503,{'content-type':'application/json','cache-control':'no-store'});
+         res.end(JSON.stringify({ok:false,connected:true,persisted:false,error:safe}));
+       }
      }catch(e){
        res.writeHead(400,{'content-type':'application/json'});
        res.end(JSON.stringify({ok:false,error:String(e.message||e)}));
