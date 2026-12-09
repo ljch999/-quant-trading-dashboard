@@ -140,7 +140,9 @@ async function tick(){
 q.reverseConfirmed=q.side!=="WAIT"&&q.score>=72&&((q.text||"").includes("趋势跟随")||(q.text||"").includes("突破")||(q.text||"").includes("急拉反转")||(q.text||"").includes("急跌反转"));
 s.decision=q.side;s.score=Number.isFinite(Number(q.score))?Number(q.score):null;s.longScore=Number.isFinite(Number(q.longScore))?Number(q.longScore):null;s.shortScore=Number.isFinite(Number(q.shortScore))?Number(q.shortScore):null;
 if(Date.now()-decisionLogAt>=5000){
-  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score<68?"评分低于开仓线":q.score>=92?"强信号可直接执行":q.score>=84&&s.pendingSide===q.side&&s.pendingCount>=1?"灵活确认可执行":(s.pendingSide===q.side?"等待确认":"首次确认"));
+  const confirmLog=s.pendingSide===q.side?(s.pendingCount||0):0;
+  const logFloor=clamp(dynamicEntryFloor-(confirmLog>=10?6:confirmLog>=6?4.5:confirmLog>=3?2.5:0)-(q.hBias===q.side?1.5:0),56,dynamicEntryFloor);
+  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score>=logFloor&&confirmLog>=3?"连续确认充分，动态放宽入场门槛":q.score>=92?"强信号可直接执行":q.score<dynamicEntryFloor?"评分低于开仓线":"等待确认");
   console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"确认",s.pendingSide,s.pendingCount,"enabled",s.enabled,"allocated",s.allocated.toFixed(2),"1h",q.hBias||"—");
   decisionLogAt=Date.now();
 }
@@ -298,7 +300,11 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  }else if(s.pendingSide!=="WAIT"&&pendingNow-(s.pendingLastAt||0)<=pendingGrace){
   /* 短暂 WAIT/轻微回撤保留确认，避免实时行情抖动反复从零开始。 */
  }else{s.pendingSide="WAIT";s.pendingCount=0;s.pendingLastAt=0;s.pendingBestScore=0}
- const entryStrength=q.side==="WAIT"?0:q.score>=90?3:q.score>=82?2:q.score>=dynamicEntryFloor?1:0;
+ const confirmCount=s.pendingSide===q.side?(s.pendingCount||0):0;
+ const confirmRelief=confirmCount>=10?6:confirmCount>=6?4.5:confirmCount>=3?2.5:0;
+ const directionAligned=q.hBias===q.side;
+ const confirmationReady=q.side!=="WAIT"&&q.score>=clamp(dynamicEntryFloor-confirmRelief-(directionAligned?1.5:0),56,dynamicEntryFloor)&&confirmCount>=3&&(s.pendingBestScore||q.score)<=q.score+1.5&&(!q.hBias||directionAligned||q.score>=72);
+ const entryStrength=q.side==="WAIT"?0:q.score>=90?3:q.score>=82?2:confirmationReady?2:q.score>=dynamicEntryFloor?1:0;
  const fastOpportunity=["快速拉升","快速下杀","急拉反转","急跌反转","突破"].includes(q.evidence?.strategy||"");const opportunityBurst=q.side!=="WAIT"&&q.score>=88&&fastOpportunity;const adaptiveEntryReady=q.side!=="WAIT"&&entryStrength>0&&s.pendingSide===q.side&&(s.pendingCount>=1||entryStrength>=2||opportunityBurst);
  const entryCooldown=clamp(10000-(q.score>=92?6500:0)-(q.score>=88?4200:0)-(q.score>=82?2600:0)-(q.score>=72?1200:0)-(volatilityPct>.009?1800:0),2800,10000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady&&!(q.marketRegime==="range"&&((Date.now()<(s.rangePausedUntil||0))||Math.abs((q.evidence?.high||price)-(q.evidence?.low||price))/Math.max(price,1)<.0025))){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
@@ -309,7 +315,15 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   const favorable=!same.length||(q.side==="LONG"?price>=avg*.9995:price<=avg*1.0005);
   const lastSame=same.at(-1),newStrategy=q.evidence?.strategy||"";
   const strategyChanged=!lastSame||lastSame.strategy!==newStrategy;
-  const addQuality=q.score>=66&&(q.evidence?.trend||0)>=3&&(q.evidence?.mom||0)>=1;const strongAdd=q.score>=80&&(q.evidence?.trend||0)>=6;const addSignalStable=strongAdd||strategyChanged||!lastSame;
+  const confirmN=s.pendingSide===q.side?(s.pendingCount||0):0;
+  const confirmRelief=confirmN>=10?6:confirmN>=6?4.5:confirmN>=3?2.5:0;
+  const aligned1h=q.hBias===q.side;
+  const scoreStable=(s.pendingBestScore||q.score)<=q.score+1.5;
+  const adaptiveConfirmFloor=clamp(dynamicEntryFloor-confirmRelief-(aligned1h?1.5:0),56,dynamicEntryFloor);
+  const confirmationEntryReady=q.score>=adaptiveConfirmFloor&&confirmN>=3&&scoreStable&&(!q.hBias||aligned1h||q.score>=72);
+  const addQuality=(q.score>=66&&((q.evidence?.trend||0)>=3||(q.evidence?.mom||0)>=2))||confirmationEntryReady;
+  const strongAdd=q.score>=80&&(q.evidence?.trend||0)>=6;
+  const addSignalStable=strongAdd||strategyChanged||!lastSame||confirmationEntryReady;
   const sameSideCooldown=!!lastSame&&Date.now()-(lastSame.openedAt||0)<(strongAdd?10000:15000);
   const drawdown=Math.max(0,(s.peak-s.equity)/Math.max(1,s.peak));
   const addAllowed=!!q.side&&q.side!=="WAIT"&&favorable&&addQuality&&addSignalStable&&!sameSideCooldown&&drawdown<0.12&&(!oppositePositions.length||!strongReversal);
