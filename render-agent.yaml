@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: jiacheng-gate-arbitrage-agent
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://github.com/ljch999/-quant-trading-dashboard
+    branch: agent-arbitrage-v3
+    rootDir: stock-terminal-agent
+    buildCommand: npm install
+    startCommand: npm start
+    autoDeployTrigger: commit
+    healthCheckPath: /health
+    envVars:
+      - key: GATE_API_KEY
+        fromService:
+          name: jiacheng-gate-arbitrage-new-02
+          type: web
+          envVarKey: GATE_API_KEY
+      - key: GATE_API_SECRET
+        fromService:
+          name: jiacheng-gate-arbitrage-new-02
+          type: web
+          envVarKey: GATE_API_SECRET
