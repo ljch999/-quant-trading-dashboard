@@ -557,15 +557,15 @@ http.createServer(async (req,res)=>{
   if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
   if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
   if(state.liveBusy||state.position){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
-  try{
-    await reconcileLiveFlat();
-    state.liveTrading=true;state.liveError=null;
-    return res.end(JSON.stringify({ok:true,message:'实盘已开启；全币种扫描后优先选择机会价值最高的套利机会，成交异常会自动停止并尝试回滚'}))
-  }catch(e){
-    state.liveTrading=false;state.liveError=String(e?.message||e).slice(0,180);
+  const minCapital=5;
+  const spotAvailable=n(state.account.spotUSDT), futuresAvailable=n(state.account.futuresUSDT);
+  if(Math.min(spotAvailable,futuresAvailable)<minCapital){
+    const missing=Math.min(spotAvailable,futuresAvailable);
     res.writeHead(409,{'content-type':'application/json'});
-    return res.end(JSON.stringify({ok:false,error:state.liveError}))
+    return res.end(JSON.stringify({ok:false,error:'可用双边资金不足，至少需要5 USDT'}));
   }
+  state.liveTrading=true;state.liveError=null;
+  return res.end(JSON.stringify({ok:true,message:'实盘已开启；资金满足即可开始，安全清理检查放到下单与成交过程中处理。'}))
 }
 if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
