@@ -50,7 +50,7 @@ const rangeS=nearHigh&&bearReversal&&z.rsi>45?58+clamp((close-z.high+atr*.45)/Ma
   }
  }
  const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;
- const regime=env?(envTrend>=16&&envAtrPct>=0.0025?"trend":envAtrPct>=0.008?"volatile":envTrend<=8?"range":"mixed"):"mixed";
+ const regime=env?(envAtrPct>=0.012&&envTrend<20?"volatile":envTrend>=16&&envAtrPct>=0.0025?"trend":envTrend<=8?"range":"mixed"):"mixed";
  const filteredCandidates=candidates.filter(x=>regime==="range"?x.strategy==="震荡区间"||x.strategy==="均值回归"||x.strategy==="动量":regime==="trend"||regime==="volatile"?x.strategy!=="均值回归"&&x.strategy!=="震荡区间":true);
  const scoreSide=side=>{let total=0,w=0,agree=0,quality=0,stretch=0;
   for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const aligned=(side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear);
@@ -82,14 +82,14 @@ const rangeS=nearHigh&&bearReversal&&z.rsi>45?58+clamp((close-z.high+atr*.45)/Ma
  const modes=["LONG","SHORT"].map(side=>{const market=scoreSide(side),best=filteredCandidates.filter(q=>q.side===side&&shortTfs.includes(q.tf)).sort((a,b)=>b.base-a.base)[0],styleBonus=best?best.base*.38:0;return{mode:"short",side,score:clamp(market*.66+styleBonus,0,99),best};}).sort((a,b)=>b.score-a.score);
  const best=modes[0],longScore=modes.find(x=>x.side==="LONG")?.score||0,shortScore=modes.find(x=>x.side==="SHORT")?.score||0;
  const analysis=[{type:"filter",name:"1h方向过滤",score:h?Number((hBias==="LONG"?hLongScore:hBias==="SHORT"?hShortScore:Math.max(hLongScore,hShortScore)).toFixed(1)):null,detail:h?("1h "+(hBias==="LONG"?"偏多":hBias==="SHORT"?"偏空":"震荡")+" · 实时多 "+hLongScore.toFixed(1)+" / 空 "+hShortScore.toFixed(1)+" · 仅作方向过滤，不直接开仓"):"等待1h数据"},...modes.map(x=>({type:"style",name:"短线 "+x.side,score:Number(x.score.toFixed(1))})),...shortTfs.filter(tf=>info[tf]).map(tf=>{const z=info[tf];return{type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}})].slice(0,12);
- if(!best||best.score<54||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,waitReason:"没有有效短线候选",analysis};
+ if(!best||best.score<54||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,waitReason:best?"当前"+regime+"环境下没有达到开仓门槛的策略候选":"当前"+regime+"环境暂无有效策略候选",analysis};
  const gap=best.score-modes[1].score;const entryFloor=regime==="trend"?63:regime==="volatile"?68:regime==="range"?64:65;const volPct=(best.best.atr||p*.003)/Math.max(p,1);const volAdj=volPct>.012?3:volPct>.008?2:volPct<.003?-1:0;const dynamicFloor=clamp(entryFloor+volAdj,60,71);const dynamicGap=best.score>=88?1.5:best.score>=80?2:2.5;if(best.score<dynamicFloor||gap<dynamicGap){const reason=best.score<dynamicFloor?best.side+"评分 "+best.score.toFixed(1)+" < "+dynamicFloor.toFixed(1)+" 动态开仓线":"多空分差 "+gap.toFixed(1)+" < "+dynamicGap.toFixed(1)+" 动态确认线";return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,waitReason:reason,analysis};}
  const q=best.best;return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),hLongScore:Number(hLongScore.toFixed(1)),hShortScore:Number(hShortScore.toFixed(1)),hBias,at:q.atr,text:"短线快进快出："+q.tf+" · "+q.strategy+" · "+q.side+" · "+(regime==="range"?"震荡区间来回策略 · 支撑/压力/ATR反转确认":regime==="trend"?"趋势策略":"波动/突破策略")+" · 1h方向过滤 + 30m环境 + 15m确认 + 5m执行",analysis,evidence:q,regime:"short",marketRegime:regime};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",score:null,longScore:null,shortScore:null,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 const FEE=.0005,SLIP=.00015;
-function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;s.realized+=u-fee;s.balance+=p.margin+u-fee;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side;s.decision=p.side==="LONG"?"LONG":"SHORT";s.decisionText="AI决策：已平仓 · "+(p.side==="LONG"?"做多":"做空")+" · "+reason+" · 本次盈亏 "+(u-fee>=0?"+":"")+(u-fee).toFixed(2)+"U";} 
+function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;const releasedMargin=p.margin||0;s.realized+=u-fee;s.balance+=releasedMargin+u-fee;s.allocated+=releasedMargin;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side;s.decision=p.side==="LONG"?"LONG":"SHORT";s.decisionText="AI决策：已平仓 · "+(p.side==="LONG"?"做多":"做空")+" · "+reason+" · 本次盈亏 "+(u-fee>=0?"+":"")+(u-fee).toFixed(2)+"U";} 
 function partialClose(p,price,ratio,reason){
  ratio=clamp(+ratio||0,0.1,0.9);
  const qty=Math.min(p.qty,p.qty*ratio),d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*qty*d,fee=Math.abs(fill*qty)*FEE;
@@ -139,7 +139,7 @@ if(active){
  }
 }else{
  s.decisionText=q.side==="WAIT"
-  ?"AI决策：等待 · "+q.text+(q.waitReason?" · "+q.waitReason:"")
+  ?"AI决策：等待 · "+(q.waitReason||"短线信号未满足开仓条件")+(q.text?" · "+q.text:"")
   :"AI决策：准备"+(q.side==="LONG"?"做多":"做空")+" · "+modeName+" · "+q.text+" · "+q.score+"分";
 }
 const now=new Date().toLocaleTimeString("zh-CN",{hour12:false});
@@ -150,7 +150,8 @@ const liveDetails=[
  {type:"stage",name:"["+now+"] 波动判断",score:null,detail:"ATR14 · 波动率 · 动态止损/止盈距离"},
  {type:"stage",name:"["+now+"] 成交量判断",score:null,detail:"当前成交量与20周期均量比较 · 确认突破有效性"},
  {type:"stage",name:"["+now+"] 结构判断",score:null,detail:"前20周期高低点 · 突破/跌破 · 假突破过滤"},
- {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"突破 · 回踩再启动 · 动量 · 趋势跟随 · 极端均值回归同时竞争"},
+ {type:"stage",name:"["+now+"] 行情状态",score:null,detail:"当前环境："+(q.marketRegime||"mixed")+" · 自动在趋势/突破/震荡/高波动逻辑间切换"},
+ {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"突破 · 回踩再启动 · 动量 · 趋势跟随 · 均值回归 · 震荡区间同时竞争"},
  {type:"stage",name:"["+now+"] 周期选择",score:null,detail:"1h只做方向过滤 · 30m环境 · 15m确认 · 5m快进快出执行"},
  {type:"stage",name:"["+now+"] 多空比较",score:q.score,detail:"当前最优方向 "+(q.side==="LONG"?"做多":q.side==="SHORT"?"做空":"等待")+" · 综合评分 "+q.score},
  {type:"stage",name:"["+now+"] 当前决策",score:q.score,detail:s.decisionText},
