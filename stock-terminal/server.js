@@ -21,7 +21,11 @@ const state={
   error:null,
   wsConnected:false,
   wsLastUpdate:0,
-  account:{connected:false,mode:'未配置',spotUSDT:0,futuresUSDT:0,totalUSDT:0,updatedAt:0,error:null}
+  account:{connected:false,mode:'未配置',spotUSDT:0,futuresUSDT:0,totalUSDT:0,updatedAt:0,error:null},
+  liveTrading:false,
+  liveBusy:false,
+  liveError:null,
+  liveOrder:null
 };
 
 const spot=new Map();
@@ -96,6 +100,98 @@ function usdtPair(s){
     !/(3L|3S|5L|5S|UP|DOWN|BULL|BEAR)$/.test(s.split('_')[0]);
 }
 function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+function liveTradingAllowed(){
+  return state.liveTrading && state.account.connected && !state.liveBusy && gateCredential('GATE_API_KEY') && gateCredential('GATE_API_SECRET');
+}
+async function gatePrivateRequest(method,path,query='',bodyObj=null){
+  const body=bodyObj?JSON.stringify(bodyObj):'';
+  const headers=gatePrivate(method,path,query,body);
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+  try{
+    const url='https://api.gateio.ws/api/v4'+path+(query?'?'+query:'');
+    const r=await fetch(url,{method,signal:c.signal,headers:{accept:'application/json','content-type':'application/json',...headers},body:body||undefined});
+    const raw=await r.text();
+    let data={}; try{data=raw?JSON.parse(raw):{}}catch{}
+    if(!r.ok) throw Error('Gate '+r.status+' '+String(data.label||data.message||raw).slice(0,100));
+    return data;
+  }finally{clearTimeout(t)}
+}
+async function gateSpotOrder(pair,side,amount,price){
+  return gatePrivateRequest('POST','/spot/orders','',{
+    currency_pair:pair,type:'limit',account:'spot',side,amount:String(amount),price:String(price),time_in_force:'fok',
+    text:'t-jc-arb'
+  });
+}
+async function gateFuturesOrder(contract,size,price,reduceOnly=false){
+  return gatePrivateRequest('POST','/futures/usdt/orders','',{
+    contract,size:Number(size),price:String(price),tif:'fok',reduce_only:!!reduceOnly,
+    text:'t-jc-arb'
+  });
+}
+async function gateFuturesClose(contract,size){
+  return gatePrivateRequest('POST','/futures/usdt/orders','',{
+    contract,size:0,price:'0',tif:'ioc',close:true,text:'t-jc-close'
+  });
+}
+function orderFilled(o){
+  return o && (o.status==='closed' || o.status==='finished' || Number(o.left||0)===0);
+}
+function contractQty(r,notional){
+  const spec=futuresContracts.get(r.symbol)||{};
+  const cs=n(spec.quanto_multiplier)||n(spec.contract_size)||1;
+  const min=n(spec.order_size_min)||1;
+  const raw=notional/(Math.max(r.futuresAsk||r.futures||0.00000001,0.00000001)*cs);
+  const q=Math.floor(raw/min)*min;
+  return Math.max(min,q);
+}
+async function executeLiveOpen(r){
+  if(!liveTradingAllowed()) return false;
+  const notional=Math.min(state.account.spotUSDT,state.account.futuresUSDT)*0.10;
+  if(notional<5) throw Error('可用双边余额不足，至少需要5 USDT');
+  const spotAmount=notional/Math.max(r.spotAsk,0.00000001);
+  const qty=contractQty(r,notional);
+  if(!qty) throw Error('合约数量不足');
+  state.liveBusy=true; state.liveError=null;
+  let spotOrder=null,futOrder=null;
+  try{
+    if(r.direction==='现货买 / 合约空'){
+      spotOrder=await gateSpotOrder(r.symbol,'buy',spotAmount,r.spotAsk);
+      if(!orderFilled(spotOrder)) throw Error('现货订单未完全成交，未继续开合约');
+      futOrder=await gateFuturesOrder(r.symbol,-qty,r.futuresBid,false);
+    }else{
+      futOrder=await gateFuturesOrder(r.symbol,qty,r.futuresAsk,false);
+      if(!orderFilled(futOrder)) throw Error('合约订单未完全成交，未继续开现货');
+      spotOrder=await gateSpotOrder(r.symbol,'sell',spotAmount,r.spotBid);
+    }
+    if(!orderFilled(futOrder)||!orderFilled(spotOrder)) throw Error('双边没有完全成交，实盘自动停止');
+    state.position={symbol:r.symbol,direction:r.direction,notional,entrySpread:r.spread,entryNet:r.net,openedAt:Date.now(),live:true,spotOrderId:spotOrder.id,futuresOrderId:futOrder.id,contractQty:qty};
+    state.liveOrder={type:'open',spotOrderId:spotOrder.id,futuresOrderId:futOrder.id};
+    return true;
+  }catch(e){
+    state.liveError=String(e?.message||e).slice(0,180);
+    state.liveTrading=false;
+    throw e;
+  }finally{state.liveBusy=false}
+}
+async function executeLiveClose(pos,r){
+  if(!pos?.live) return;
+  state.liveBusy=true;
+  try{
+    if(pos.direction==='现货买 / 合约空'){
+      const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
+      if(!orderFilled(closeFut)) throw Error('合约平仓未确认');
+      const sellAmount=pos.notional/Math.max(r.spotBid,0.00000001);
+      const closeSpot=await gateSpotOrder(pos.symbol,'sell',sellAmount,r.spotBid);
+      if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
+    }else{
+      const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
+      if(!orderFilled(closeFut)) throw Error('合约平仓未确认');
+      const buyAmount=pos.notional/Math.max(r.spotAsk,0.00000001);
+      const closeSpot=await gateSpotOrder(pos.symbol,'buy',buyAmount,r.spotAsk);
+      if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
+    }
+  }finally{state.liveBusy=false}
+}
 
 async function gate(path){
   let last;
@@ -155,31 +251,29 @@ function rebuild(){
   state.updatedAt=Date.now();
 }
 
-function trade(){
+async function trade(){
   if(state.position){
     const r=state.market.find(x=>x.symbol===state.position.symbol);
     if(r){
       const pnl=state.position.notional*(state.position.entrySpread-r.spread);
       if(r.net<=0.0002||pnl>=state.position.notional*0.0008){
+        if(state.position.live){
+          try{await executeLiveClose(state.position,r)}
+          catch(e){state.liveError=String(e?.message||e).slice(0,180);state.liveTrading=false;return}
+        }
         state.arbitrageCapital+=pnl;
         state.totalCapital+=pnl;
         state.realizedPnl+=pnl;
-        state.trades.unshift({
-          time:Date.now(),symbol:r.symbol,direction:state.position.direction,
-          notional:state.position.notional,entryNet:state.position.entryNet,
-          exitNet:r.net,pnl
-        });
+        state.trades.unshift({time:Date.now(),symbol:r.symbol,direction:state.position.direction,notional:state.position.notional,entryNet:state.position.entryNet,exitNet:r.net,pnl});
         state.trades=state.trades.slice(0,30);
         state.position=null;
       }
     }
   }
-  if(!state.position&&state.arbitrageCapital>=5){
-    const r=state.market.find(x=>x.net>=OPEN_NET);
+  if(!state.position&&state.liveTrading&&!state.liveBusy){
+    const r=state.market.find(x=>x.net>=OPEN_NET && x.dataComplete);
     if(r){
-      const notional=Math.max(5,state.arbitrageCapital*0.9);
-      state.position={symbol:r.symbol,direction:r.direction,notional,
-        entrySpread:r.spread,entryNet:r.net,openedAt:Date.now()};
+      try{await executeLiveOpen(r)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
     }
   }
 }
@@ -289,7 +383,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 <div class="box"><div class="muted">合约可用</div><div id="arb" class="big">-- USDT</div></div>
 <div class="box"><div class="muted">累计盈亏</div><div id="pnl" class="big">+0.0000 USDT</div></div>
 <div class="box"><div class="muted">实时状态</div><div id="status" class="big">连接中</div></div></div>
-<div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
+<div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div class="pad"><button id="liveBtn" onclick="toggleLive()" style="font-size:16px;padding:11px 18px">开启实盘</button><span id="liveMsg" class="muted" style="margin-left:10px">默认关闭，不会自动使用真实资金。</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
 
 <div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
 </section>
@@ -324,11 +418,14 @@ function toggle(){open=!open;document.getElementById('coins').style.display=open
 function showGateForm(){document.getElementById('savedAccount').style.display='none';document.getElementById('gateForm').style.display='block';document.getElementById('gateConnectMsg').textContent='重新填写后会覆盖当前连接。'}
 async function connectGate(){const key=document.getElementById('gateKey').value.trim(),secret=document.getElementById('gateSecret').value.trim();if(!key||!secret){gateConnectMsg.textContent='请填写 Key 和 Secret';return}gateConnectMsg.textContent='正在验证并保存…';try{const r=await fetch('/api/gate/connect',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({key,secret})});const j=await r.json();gateConnectMsg.textContent=j.ok?(j.persisted?'Gate 已连接并保存，部署完成后以后无需再次填写':'Gate 已连接，正在保存'):('连接失败：'+(j.error||'未知错误'));await refresh()}catch(e){gateConnectMsg.textContent='连接失败：'+e.message}}
 async function disconnectGate(){if(!confirm('确定断开 Gate 账户连接吗？'))return;try{const r=await fetch('/api/gate/disconnect',{method:'POST'});const j=await r.json();if(j.ok){showGateForm();document.getElementById('gateKey').value='';document.getElementById('gateSecret').value='';document.getElementById('gateConnectMsg').textContent='已断开连接';}else document.getElementById('gateConnectMsg').textContent='断开失败：'+(j.error||'未知错误');await refresh()}catch(e){document.getElementById('gateConnectMsg').textContent='断开失败：'+e.message}}
-async function resetAll(){refresh()}
+async async function toggleLive(){try{const r=await fetch('/api/live/toggle',{method:'POST'});const j=await r.json();liveMsg.textContent=j.message||j.error||'';await refresh()}catch(e){liveMsg.textContent=e.message}}
+function resetAll(){refresh()}
 async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
 async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
-total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';savedTotal.textContent=s.account.connected?s.account.totalUSDT.toFixed(2):'--';savedAccount.style.display=s.account.connected?'block':'none';gateForm.style.display=s.account.connected?'none':'block';savedBadge.textContent=s.account.connected?'已保存连接':'未连接';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?'Gate账户已连接 · 实盘下单关闭':'Gate账户未连接 · 实盘下单关闭';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';savedTotal.textContent=s.account.connected?s.account.totalUSDT.toFixed(2):'--';savedAccount.style.display=s.account.connected?'block':'none';gateForm.style.display=s.account.connected?'none':'block';savedBadge.textContent=s.account.connected?'已保存连接':'未连接';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?(s.liveTrading?'Gate账户已连接 · 实盘运行中':'Gate账户已连接 · 实盘下单关闭'):'Gate账户未连接 · 实盘下单关闭';
+liveBtn.textContent=s.liveTrading?'关闭实盘':'开启实盘';
+liveMsg.textContent=s.liveError|| (s.liveTrading?'实盘已开启，满足条件才会下单':'默认关闭，不会自动使用真实资金');pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
@@ -386,7 +483,14 @@ http.createServer(async (req,res)=>{
      res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true}));
    }catch(e){res.writeHead(503,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:String(e.message||e).slice(0,180)}));}
  }
- if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
+ if(u.pathname==='/api/live/toggle'&&req.method==='POST'){
+  if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
+  if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
+  if(state.liveBusy||state.position){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
+  state.liveTrading=true;state.liveError=null;
+  return res.end(JSON.stringify({ok:true,message:'实盘已开启；只有满足套利条件且双边成交确认后才会下单'}))
+}
+if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
  if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
