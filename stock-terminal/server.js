@@ -290,7 +290,9 @@ function buildMarket(symbol){
     dataComplete:Boolean(spotReady&&futuresReady),spotReady,futuresReady,updatedAt:Date.now()};
 }
 function fundingPriority(a){
-  const sec=Number(a?.fundingSeconds);
+  const next=Number(a?.fundingNext||0);
+  if(!next)return 0;
+  const sec=Math.max(0,next-Date.now()/1000);
   if(sec<=30)return 1000000;
   if(sec<=120)return 900000;
   if(sec<=300)return 800000;
@@ -306,7 +308,7 @@ function publishMarketCache(immediate=false){
   if(marketPublishTimer)return;
   marketPublishTimer=setTimeout(()=>{
     marketPublishTimer=null;
-    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
+    state.market=[...marketCache.values()].sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
     state.updatedAt=Date.now();
   },250);
 }
@@ -321,7 +323,7 @@ function updateOneMarket(symbol){
   if(!usdtPair(symbol)||!futuresContracts.has(symbol))return null;
   const r=buildMarket(symbol); marketCache.set(symbol,r); publishMarketCache(); return r;
 }
-async async function tradeSymbol(r){
+async function tradeSymbol(r){
   if(!r||!r.dataComplete||liveTradeLock)return;
   if(state.position){
     if(state.position.symbol!==r.symbol)return;
@@ -360,6 +362,7 @@ async function trade(){
 function onMarketUpdate(symbol){
   const r=updateOneMarket(symbol); if(!r)return;
   state.wsLastUpdate=Date.now();
+  // Every market remains event-driven; funding countdown only changes priority, never removes a market from monitoring.
   void tradeSymbol(r);
 }
 
@@ -591,4 +594,4 @@ if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/jso
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
-scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);
+scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);setInterval(()=>{ if(marketCache.size) publishMarketCache(true); },1000);
