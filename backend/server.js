@@ -15,10 +15,11 @@ async function cycle(){
   state.market=pairs.map(symbol=>{
    const s=sm.get(symbol),f=fm.get(symbol);if(!s||!f)return null;
    const sa=+s.lowest_ask||+s.last,sb=+s.highest_bid||+s.last,fb=+f.highest_bid||+f.last,fa=+f.lowest_ask||+f.last;
-   const x=(fb-sa)/sa,y=(sb-fa)/fa,g=Math.max(x,y),net=g-2*FEE-SLIPPAGE;
-   return {symbol,spot:+s.last,futures:+f.last,spread:g,net,direction:x>=y?'现货买 + 合约空':'合约多 + 现货卖',funding:+(f.funding_rate||0),fundingNext:+(f.funding_next_apply||f.next_funding_time||0)};
-  }).filter(Boolean).sort((x,y)=>y.net-x.net);
+   const x=(fb-sa)/sa,y=(sb-fa)/fa,g=Math.max(x,y),net=g-2*FEE-SLIPPAGE;\n   const spotVol=+s.quote_volume||+s.volume||0, futVol=+f.volume_24h_quote||+f.volume_24h||+f.volume||0, liquidity=Math.min(1,Math.log10(1+spotVol+futVol)/8);\n   const funding=Math.abs(+(f.funding_rate||0)), stability=Math.max(0,Math.min(1,net/0.004));\n   const valueScore=Math.max(0,Math.min(100,net*12000+liquidity*20+funding*200+stability*20));
+   return {symbol,spot:+s.last,futures:+f.last,spread:g,net,direction:x>=y?'现货买 + 合约空':'合约多 + 现货卖',funding:+(f.funding_rate||0),fundingNext:+(f.funding_next_apply||f.next_funding_time||0),liquidity,valueScore};
+  }).filter(Boolean).sort((x,y)=>y.valueScore-x.valueScore);
   state.market.forEach(x=>{x.aiDecision=x.net>=OPEN?'AI自动套利':'AI等待';x.aiScore=Math.max(0,Math.min(100,50+x.net*10000));});
+  state.market.forEach(x=>{x.aiDecision=x.net>=OPEN?'AI自动套利':'AI等待';x.aiScore=Math.round(x.valueScore);});
   state.lastUpdate=Date.now();state.error=null;
   if(state.position){
    const r=state.market.find(x=>x.symbol===state.position.symbol);
