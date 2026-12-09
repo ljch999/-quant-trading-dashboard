@@ -1,5 +1,6 @@
 import express from "express";
 import crypto from "node:crypto";
+import WebSocket from "ws";
 
 const app=express();
 app.use(express.json({limit:"32kb"}));
@@ -10,6 +11,11 @@ const HOST="https://api.gateio.ws";
 const PREFIX="/api/v4";
 
 let runtimeCreds={key:"",secret:""};
+const contractCache=new Map();
+const spotMarketCache=new Map();
+const futuresMarketCache=new Map();
+let wsStarted=false, fastScanTimer=null;
+
 let state={
   enabled:false,
   scanning:false,
@@ -67,6 +73,46 @@ async function getAllContracts(){
   const batch=await gate("GET","/futures/usdt/contracts");
   return (Array.isArray(batch)?batch:[]).filter(x=>x.status==="trading"&&!x.in_delisting);
 }
+function wsSend(ws,channel,payload){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel,event:"subscribe",payload}));}
+function chunks(a,size=200){const out=[];for(let i=0;i<a.length;i+=size)out.push(a.slice(i,i+size));return out}
+function scheduleFastScan(){if(fastScanTimer)return;fastScanTimer=setTimeout(()=>{fastScanTimer=null;fastScan()},5)}
+async function refreshContractCache(){const cs=await getAllContracts();contractCache.clear();for(const c of cs)contractCache.set(c.name,c);state.scannedContracts=cs.length;return cs}
+function fastScan(){
+  if(!contractCache.size)return state.opportunities;
+  const t=Date.now()/1000,rows=[];
+  for(const [pair,c] of contractCache){
+    const s=spotMarketCache.get(pair),f=futuresMarketCache.get(pair);if(!s||!f)continue;
+    const next=n(c.funding_next_apply),rate=n(f.funding_rate??c.funding_rate);
+    const spotAsk=n(s.a||s.lowest_ask||s.last),spotBid=n(s.b||s.highest_bid||s.last),futBid=n(f.b||f.bid||f.last||f.mark_price),futAsk=n(f.a||f.ask||f.last||f.mark_price);
+    if(!(next>t&&rate>0&&spotAsk>0&&futBid>0))continue;
+    const seconds=Math.max(0,next-t),minutes=seconds/60,spotFee=.001,futFee=n(c.taker_fee_rate)||.00075,multiplier=Math.abs(n(c.quanto_multiplier)||1);
+    const minSize=n(c.order_size_min),maxSize=n(c.order_size_max),entrySpread=Math.max(0,(futBid-spotAsk)/spotAsk),netRate=rate-(2*spotFee+2*futFee)-entrySpread;
+    if(netRate<=state.config.minNetRate)continue;
+    rows.push({pair,rate,nextFundingAt:next*1000,secondsToFunding:Math.round(seconds),minutesToFunding:Number(minutes.toFixed(2)),spotAsk,spotBid,futBid,futAsk,basis:(futBid-spotAsk)/spotAsk,estimatedNetRate:netRate,quantoMultiplier:multiplier,orderSizeMin:minSize,orderSizeMax:maxSize,estimatedNetPct:Number((netRate*100).toFixed(4)),score:(minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)});
+  }
+  rows.sort((a,b)=>b.score-a.score);state.opportunities=rows.slice(0,200);state.lastScan=now();return state.opportunities;
+}
+function connectWs(url,onOpen,onMessage,label){
+  let ws;const start=()=>{ws=new WebSocket(url,{headers:{"timeUnit":"microsecond"}});
+    ws.on("open",()=>{try{onOpen(ws)}catch(e){state.lastError=label+" subscribe: "+e.message}});
+    ws.on("message",raw=>{try{onMessage(JSON.parse(raw.toString()))}catch(e){state.lastError=label+" message: "+e.message}});
+    ws.on("error",e=>{state.lastError=label+" websocket: "+e.message});ws.on("close",()=>setTimeout(start,1000));};start();
+}
+async function startMarketStreams(){
+  if(wsStarted)return;wsStarted=true;
+  try{
+    const cs=await refreshContractCache(),pairs=cs.map(x=>x.name);
+    connectWs("wss://fx-ws.gateio.ws/v4/ws/usdt?timeUnit=microsecond",ws=>{for(const part of chunks(pairs)){wsSend(ws,"futures.book_ticker",part);wsSend(ws,"futures.tickers",part)}},msg=>{
+      if(msg.channel==="futures.book_ticker"&&msg.event==="update"&&msg.result){const r=msg.result,o=futuresMarketCache.get(r.s)||{};futuresMarketCache.set(r.s,{...o,b:r.b,a:r.a,updatedAt:msg.time_us||msg.time_ms||Date.now()});scheduleFastScan()}
+      else if(msg.channel==="futures.tickers"&&msg.event==="update"&&Array.isArray(msg.result)){for(const r of msg.result){const o=futuresMarketCache.get(r.contract)||{};futuresMarketCache.set(r.contract,{...o,...r,updatedAt:msg.time_us||msg.time_ms||Date.now()})}scheduleFastScan()}
+    },"Gate futures");
+    connectWs("wss://api.gateio.ws/ws/v4/?timeUnit=microsecond",ws=>{for(const part of chunks(pairs))wsSend(ws,"spot.book_ticker",part)},msg=>{
+      if(msg.channel==="spot.book_ticker"&&msg.event==="update"&&msg.result){const r=msg.result;spotMarketCache.set(r.s,{b:r.b,a:r.a,updatedAt:r.t_us||r.t||msg.time_us||msg.time_ms||Date.now()});scheduleFastScan()}
+    },"Gate spot");
+    setInterval(async()=>{try{await refreshContractCache()}catch(e){state.lastError="刷新合约: "+e.message}},30000);
+  }catch(e){state.lastError="启动 WebSocket: "+e.message;wsStarted=false}
+}
+
 async function updateBalance(){
   try{
     if(creds().key&&creds().secret) state.totalBalance=await getBalance();
@@ -198,7 +244,7 @@ async function closeTrade(trade){
 }
 async function worker(){
   try{
-    await scan();
+    fastScan();
     if(!state.enabled)return;
     const t=now();
     for(const o of state.opportunities){
@@ -216,7 +262,8 @@ async function worker(){
     }
   }catch(e){state.lastError=e.message}
 }
-setInterval(worker,2000);
+setInterval(worker,50);
+startMarketStreams();
 updateBalance();
 
 app.get("/api/state",async(req,res)=>{
@@ -224,7 +271,7 @@ app.get("/api/state",async(req,res)=>{
   res.json({...state,connected:!!(creds().key&&creds().secret)});
 });
 app.get("/api/balance",async(req,res)=>{try{res.json(await getBalance())}catch(e){res.status(400).json({error:e.message})}});
-app.get("/api/scan",async(req,res)=>{try{res.json({opportunities:await scan(),scannedContracts:state.scannedContracts,lastScan:state.lastScan})}catch(e){res.status(400).json({error:e.message})}});
+app.get("/api/scan",async(req,res)=>{try{const opportunities=contractCache.size?fastScan():await scan();res.json({opportunities,scannedContracts:state.scannedContracts,lastScan:state.lastScan})}catch(e){res.status(400).json({error:e.message})}});
 app.post("/api/toggle",(req,res)=>{state.enabled=!!req.body?.enabled;res.json({enabled:state.enabled})});
 app.post("/api/connect",async(req,res)=>{
   const key=String(req.body?.key||"").trim(), secret=String(req.body?.secret||"").trim();
