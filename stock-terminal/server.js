@@ -1,1 +1,222 @@
-const http=require("http"),fs=require("fs"),path=require("path"),{URL}=require("url"),{createClient}=require("redis"),{spawn}=require("child_process");const PORT=process.env.PORT||10000,root=path.join(__dirname,"public"),redisUrl=process.env.REDIS_URL||"";const H={"User-Agent":"Jiacheng-AI-Quant/3.0","Accept":"application/json"};let rc=null;async function redis(){if(!redisUrl)return null;if(!rc){rc=createClient({url:redisUrl});rc.on("error",e=>console.error("Redis",e.message));await rc.connect()}return rc}async function j(u){let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate API "+x.status);return x.json()}function out(r,d,s=200){r.writeHead(s,{"Content-Type":"application/json;charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":"*"});r.end(JSON.stringify(d))}async function body(q){return new Promise((a,b)=>{let x="";q.on("data",z=>x+=z);q.on("end",()=>{try{a(x?JSON.parse(x):{})}catch(e){b(e)}})})}async function api(u,q,r){try{if(u.pathname==="/api/ticker")return out(r,await j("https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=BTC_USDT"));if(u.pathname==="/api/automation/state"){let x=await redis();return out(r,x?JSON.parse(await x.get("jc:state")||'{"enabled":false,"balance":1000,"allocated":0,"equity":1000,"realized":0,"positions":[],"orders":[],"decision":"WAIT","decisionText":"等待实时市场信号"}'):{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],decision:"WAIT",decisionText:"后台自动化存储未配置"})}if(u.pathname==="/api/automation"&&q.method==="POST"){let b=await body(q),x=await redis();if(!x)return out(r,{error:"后台自动化存储未配置"},503);let amount=Math.max(0,+b.amount||0);await x.set("jc:control",JSON.stringify({enabled:!!b.enabled,amount,updatedAt:Date.now()}));return out(r,{ok:true,enabled:!!b.enabled,amount})}if(u.pathname==="/api/automation/reset"&&q.method==="POST"){let x=await redis();if(!x)return out(r,{error:"后台自动化存储未配置"},503);await x.set("jc:control",JSON.stringify({enabled:false,amount:0,updatedAt:Date.now()}));await x.set("jc:state",JSON.stringify({enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"模拟账户已重置为1000 U",updatedAt:Date.now()}));return out(r,{ok:true})}if(u.pathname==="/api/ai/chat"&&q.method==="POST"){let b=await body(q);let key=process.env.OPENAI_API_KEY;if(!key)return out(r,{ok:false,code:"CONFIG_MISSING",error:"OpenAI API 未配置，请在 Render 环境变量中设置 OPENAI_API_KEY"},503);let messages=Array.isArray(b.messages)?b.messages.slice(-20):[];let model=process.env.OPENAI_MODEL||"gpt-4.1-mini";let resp=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify({model,input:[{role:"system",content:"你是佳成 AI 助手。用中文回答，像通用智能助手一样帮助用户处理量化交易、技术分析、风险控制、编程和网站使用问题。没有实时数据时不要编造实时行情或新闻；交易建议说明风险，不保证盈利。回答清晰、直接。"},...messages.filter(m=>m&&["user","assistant"].includes(m.role)).map(m=>({role:m.role,content:String(m.content||"")}))]})});let data=await resp.json();if(!resp.ok)throw Error(data.error?.message||"OpenAI请求失败");let answer=data.output_text||((data.output||[]).flatMap(x=>x.content||[]).map(x=>x.text||"").join("\n")).trim();return out(r,{ok:true,model,answer:answer||"暂时没有生成回答"})}out(r,{error:"not found"},404)}catch(e){out(r,{error:e.message},502)}}http.createServer((q,r)=>{let u=new URL(q.url,"http://localhost");if(u.pathname.startsWith("/api/"))return api(u,q,r);let p=path.normalize(path.join(root,u.pathname==="/"?"/index.html":u.pathname));if(!p.startsWith(root))return out(r,{error:"forbidden"},403);fs.readFile(p,(e,b)=>{if(e){r.writeHead(404);return r.end("Not found")}let ct={".html":"text/html;charset=utf-8",".js":"text/javascript;charset=utf-8",".css":"text/css"}[path.extname(p)]||"application/octet-stream";r.writeHead(200,{"Content-Type":ct});r.end(b)})}).listen(PORT,()=>{console.log("Jiacheng AI Master listening on "+PORT);if(redisUrl){let w=spawn(process.execPath,[path.join(__dirname,"worker.js")],{env:process.env,stdio:"inherit"});w.on("exit",c=>console.log("worker exited",c))}});
+const http=require('http');
+const {URL}=require('url');
+const WebSocket=require('ws');
+
+const PORT=process.env.PORT||10000;
+const FEE=0.001;
+const SLIPPAGE=0.0006;
+const OPEN_NET=0.0015;
+
+const state={
+  totalCapital:100,
+  arbitrageCapital:100,
+  realizedPnl:0,
+  position:null,
+  trades:[],
+  market:[],
+  updatedAt:0,
+  scanCount:0,
+  error:null,
+  wsConnected:false,
+  wsLastUpdate:0
+};
+
+const spot=new Map();
+const futures=new Map();
+let spotWS=null,futuresWS=null,reconnectTimer=null;
+
+function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
+function usdtPair(s){
+  return typeof s==='string' && /^[A-Z0-9]+_USDT$/.test(s) &&
+    !/(3L|3S|5L|5S|UP|DOWN|BULL|BEAR)$/.test(s.split('_')[0]);
+}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+
+async function gate(path){
+  let last;
+  for(let i=0;i<3;i++){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+    try{
+      const r=await fetch('https://api.gateio.ws/api/v4'+path,{signal:c.signal,headers:{accept:'application/json'}});
+      const body=await r.text();
+      if(!r.ok)throw Error('Gate '+r.status);
+      return JSON.parse(body);
+    }catch(e){last=e;if(i<2)await sleep(350*(i+1))}
+    finally{clearTimeout(t)}
+  }
+  throw last||Error('Gate请求失败');
+}
+
+function rebuild(){
+  const symbols=[...new Set([...spot.keys(),...futures.keys()])].filter(usdtPair);
+  state.market=symbols.map(symbol=>{
+    const s=spot.get(symbol)||{},f=futures.get(symbol)||{};
+    const sp=n(s.last),fp=n(f.last);
+    const ask=n(s.lowest_ask)||sp,bid=n(s.highest_bid)||sp;
+    const fAsk=n(f.lowest_ask)||fp,fBid=n(f.highest_bid)||fp;
+    let gross=0,net=0,direction='等待双边行情';
+    if(ask&&fBid&&bid&&fAsk){
+      const a=(fBid-ask)/ask,b=(bid-fAsk)/fAsk;
+      gross=Math.max(a,b);
+      net=gross-2*FEE-SLIPPAGE;
+      direction=a>=b?'现货买 / 合约空':'合约多 / 现货卖';
+    }
+    const volume=n(f.volume_24h_quote)||n(f.volume_24h)||n(s.quote_volume);
+    const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
+    const next=n(f.funding_next_apply)||n(f.next_funding_time);
+    return {
+      symbol,spot:sp,futures:fp,spread:gross,net,direction,
+      funding:n(f.funding_rate)||n(f.fundingRate),
+      fundingNext:next>100000000000?Math.floor(next/1000):next,
+      valueScore:value,
+      decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
+      updatedAt:Date.now()
+    };
+  }).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net);
+  state.updatedAt=Date.now();
+}
+
+function trade(){
+  if(state.position){
+    const r=state.market.find(x=>x.symbol===state.position.symbol);
+    if(r){
+      const pnl=state.position.notional*(state.position.entrySpread-r.spread);
+      if(r.net<=0.0002||pnl>=state.position.notional*0.0008){
+        state.arbitrageCapital+=pnl;
+        state.totalCapital+=pnl;
+        state.realizedPnl+=pnl;
+        state.trades.unshift({
+          time:Date.now(),symbol:r.symbol,direction:state.position.direction,
+          notional:state.position.notional,entryNet:state.position.entryNet,
+          exitNet:r.net,pnl
+        });
+        state.trades=state.trades.slice(0,30);
+        state.position=null;
+      }
+    }
+  }
+  if(!state.position&&state.arbitrageCapital>=5){
+    const r=state.market.find(x=>x.net>=OPEN_NET);
+    if(r){
+      const notional=Math.max(5,state.arbitrageCapital*0.9);
+      state.position={symbol:r.symbol,direction:r.direction,notional,
+        entrySpread:r.spread,entryNet:r.net,openedAt:Date.now()};
+    }
+  }
+}
+
+function closeWS(){
+  for(const w of [spotWS,futuresWS])try{w&&w.close()}catch(e){}
+  spotWS=futuresWS=null;state.wsConnected=false;
+}
+
+function subscribe(ws,channel,pairs){
+  for(let i=0;i<pairs.length;i+=100)
+    ws.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel,event:'subscribe',payload:pairs.slice(i,i+100)}));
+}
+
+function connectWS(){
+  const pairs=state.market.map(x=>x.symbol);
+  if(!pairs.length)return;
+  closeWS();
+  function open(url,channel,kind){
+    const ws=new WebSocket(url);
+    ws.on('open',()=>subscribe(ws,channel,pairs));
+    ws.on('message',raw=>{
+      try{
+        const m=JSON.parse(raw.toString());
+        if(m.event!=='update'||!m.result)return;
+        const rows=Array.isArray(m.result)?m.result:[m.result];
+        for(const r of rows){
+          const symbol=r.currency_pair||r.contract;
+          if(!symbol)continue;
+          const map=kind==='spot'?spot:futures;
+          const old=map.get(symbol)||{};
+          map.set(symbol,{...old,
+            lowest_ask:n(r.a)||old.lowest_ask,
+            highest_bid:n(r.b)||old.highest_bid,
+            last:n(r.last)||old.last,
+            currency_pair:symbol,contract:symbol
+          });
+        }
+        rebuild();trade();state.wsLastUpdate=Date.now();state.error=null;
+      }catch(e){}
+    });
+    ws.on('error',()=>{state.wsConnected=false});
+    ws.on('close',()=>{
+      state.wsConnected=false;
+      clearTimeout(reconnectTimer);
+      reconnectTimer=setTimeout(connectWS,2000);
+    });
+    return ws;
+  }
+  spotWS=open('wss://api.gateio.ws/ws/v4/','spot.book_ticker','spot');
+  futuresWS=open('wss://fx-ws.gateio.ws/v4/ws/usdt','futures.book_ticker','futures');
+  setTimeout(()=>state.wsConnected=!!(spotWS&&futuresWS&&spotWS.readyState===1&&futuresWS.readyState===1),1200);
+}
+
+async function scan(){
+  try{
+    state.scanCount++;
+    const [s,f]=await Promise.all([gate('/spot/tickers'),gate('/futures/usdt/tickers')]);
+    for(const x of s)if(x.currency_pair&&usdtPair(x.currency_pair))spot.set(x.currency_pair,x);
+    for(const x of f)if(x.contract&&usdtPair(x.contract))futures.set(x.contract,x);
+    rebuild();trade();connectWS();state.error=null;
+  }catch(e){
+    state.error=e.name==='AbortError'?'Gate行情超时':e.message;
+    if(state.market.length)connectWS();
+  }
+}
+
+const page=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gate智能套利中心</title><style>
+*{box-sizing:border-box}body{margin:0;background:#07101d;color:#edf5ff;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:74px}
+header{height:58px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #1c2d43;background:#081522;position:sticky;top:0;z-index:5}
+main{max-width:1250px;margin:auto;padding:14px}.page{display:none}.page.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.box,.panel{background:#0c1928;border:1px solid #1b2e45;border-radius:13px}.box{padding:14px}.muted{color:#8296ad;font-size:12px}.big{font-size:22px;font-weight:700;margin-top:6px}
+.panel{margin-top:12px;overflow:hidden}.title{padding:13px 15px;border-bottom:1px solid #1b2e45;font-weight:700;display:flex;justify-content:space-between}
+.pad{padding:14px}.green{color:#67ef96}.red{color:#ff7e8c}button{background:#12263d;color:#d7e4f2;border:1px solid #29445f;border-radius:8px;padding:7px 11px}
+input{background:#081522;color:#fff;border:1px solid #29445f;border-radius:8px;padding:8px}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #16283b;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:#8195aa;font-weight:500}
+.scroll{overflow:auto}.nav{position:fixed;bottom:0;left:0;right:0;height:68px;display:grid;grid-template-columns:repeat(4,1fr);background:#091625f5;border-top:1px solid #1c3048;z-index:10}.nav button{border:0;border-radius:0;background:transparent;color:#8195aa}.nav button.on{color:#fff;background:#11263d}.empty{height:60vh;display:flex;align-items:center;justify-content:center;color:#70859b}
+@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}table{font-size:11px}}
+</style><body><header><b>Gate 智能套利中心</b><span class="muted">模拟盘 · 自动扫描</span></header><main>
+<section id="p1" class="page on"><div class="grid">
+<div class="box"><div class="muted">总账户</div><div id="total" class="big">100.00 USDT</div></div>
+<div class="box"><div class="muted">套利账户</div><div id="arb" class="big">100.00 USDT</div></div>
+<div class="box"><div class="muted">累计盈亏</div><div id="pnl" class="big">+0.0000 USDT</div></div>
+<div class="box"><div class="muted">实时状态</div><div id="status" class="big">连接中</div></div></div>
+<div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
+<div class="panel"><div class="title">资金账户</div><div class="pad"><input id="amount" type="number" value="100" min="1" step="1"> <button onclick="setArb()">设置套利账户</button> <button onclick="resetAll()">重置100 USDT</button> <span id="msg" class="muted"></span></div></div>
+<div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
+</section>
+<section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>毛价差</th><th>扣费后</th><th>资金费率</th><th>资金倒计时</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
+<section id="p3" class="page"><div class="panel empty">第三页暂时空着</div></section>
+<section id="p4" class="page"><div class="panel empty">第四页暂时空着</div></section></main>
+<nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">＋<br>第三页</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
+<script>
+let open=true;
+function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
+function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
+async function resetAll(){await fetch('/api/reset',{method:'POST'});refresh()}
+async function setArb(){const v=Number(document.getElementById('amount').value);if(v>0){await fetch('/api/arbitrage?value='+v,{method:'POST'});document.getElementById('msg').textContent='已设置 '+v+' USDT';refresh()}}
+function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
+async function refresh(){try{const s=await(await fetch('/api/state?t='+Date.now())).json();
+total.textContent=s.totalCapital.toFixed(2)+' USDT';arb.textContent=s.arbitrageCapital.toFixed(2)+' USDT';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
+markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="8">暂无币种</td></tr>';
+scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
+trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
+}catch(e){}}
+refresh();setInterval(refresh,500);setInterval(()=>{document.querySelectorAll('#markets tr').forEach(()=>{})},500);
+</script></body></html>`;
+
+http.createServer((req,res)=>{
+ const u=new URL(req.url,'http://localhost');
+ if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}\n if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
+ if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
+ if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
+ res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
+}).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
+
+scan();setInterval(scan,3000);
