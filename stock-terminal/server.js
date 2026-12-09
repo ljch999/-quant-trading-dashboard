@@ -33,6 +33,8 @@ const futures=new Map();
 const futuresContracts=new Map();
 let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
 let refreshTimer=null;
+const marketCache=new Map();
+let liveTradeLock=false;
 function scheduleRefresh(){
   if(refreshTimer)return;
   refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},0);
@@ -251,74 +253,85 @@ async function gate(path){
   throw last||Error('Gate请求失败');
 }
 
-function rebuild(){
-  const symbols=[...futuresContracts.keys()].filter(usdtPair);
-  state.market=symbols.map(symbol=>{
-    const s=spot.get(symbol)||{},f=futures.get(symbol)||{};
-    const sp=n(s.last),fp=n(f.last);
-    const ask=n(s.lowest_ask)||sp,bid=n(s.highest_bid)||sp;
-    const fAsk=n(f.lowest_ask)||fp,fBid=n(f.highest_bid)||fp;
-    let gross=0,net=0,direction='等待双边行情';
-    if(ask&&fBid&&bid&&fAsk){
-      const a=(fBid-ask)/ask,b=(bid-fAsk)/fAsk;
-      gross=Math.max(a,b);
-      net=gross-2*FEE-SLIPPAGE;
-      direction=a>=b?'现货买 / 合约空':'合约多 / 现货卖';
-    }
-    const volume=n(f.volume_24h_quote)||n(f.volume_24h)||n(s.quote_volume);
-    const contract=futuresContracts.get(symbol)||{};
-    const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
-    const next=n(f.funding_next_apply)||n(f.next_funding_time);
-    return {
-      symbol,spot:sp,futures:fp,
-      spotBid:bid,spotAsk:ask,futuresBid:fBid,futuresAsk:fAsk,
-      spread:gross,net,direction,
-      funding:n(f.funding_rate)||n(f.fundingRate),
-      fundingNext:next>100000000000?Math.floor(next/1000):next,
-      volume24h:volume,
-      spotVolume24h:n(s.quote_volume)||n(s.base_volume),
-      futuresVolume24h:n(f.volume_24h_quote)||n(f.volume_24h),
-      high24h:n(s.high_24h)||n(f.high_24h),
-      low24h:n(s.low_24h)||n(f.low_24h),
-      change24h:n(s.change_percentage)||n(f.change_percentage),
-      markPrice:n(f.mark_price)||n(f.markPrice),
-      indexPrice:n(f.index_price)||n(f.indexPrice),
-      contractStatus:contract.status||'trading',
-      contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
-      valueScore:value*Math.max(0.1,Math.min(1,volume/1000000)),
-      decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
-      dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),
-      updatedAt:Date.now()
-    };
-  }).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
+function buildMarket(symbol){
+  const s=spot.get(symbol)||{},f=futures.get(symbol)||{};
+  const sp=n(s.last),fp=n(f.last);
+  const ask=n(s.lowest_ask)||sp,bid=n(s.highest_bid)||sp;
+  const fAsk=n(f.lowest_ask)||fp,fBid=n(f.highest_bid)||fp;
+  let gross=0,net=0,direction='等待双边行情';
+  if(ask&&fBid&&bid&&fAsk){
+    const a=(fBid-ask)/ask,b=(bid-fAsk)/fAsk;
+    gross=Math.max(a,b); net=gross-2*FEE-SLIPPAGE;
+    direction=a>=b?'现货买 / 合约空':'合约多 / 现货卖';
+  }
+  const volume=n(f.volume_24h_quote)||n(f.volume_24h)||n(s.quote_volume);
+  const contract=futuresContracts.get(symbol)||{};
+  const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
+  const next=n(f.funding_next_apply)||n(f.next_funding_time);
+  return {symbol,spot:sp,futures:fp,spotBid:bid,spotAsk:ask,futuresBid:fBid,futuresAsk:fAsk,
+    spread:gross,net,direction,funding:n(f.funding_rate)||n(f.fundingRate),
+    fundingNext:next>100000000000?Math.floor(next/1000):next,volume24h:volume,
+    spotVolume24h:n(s.quote_volume)||n(s.base_volume),futuresVolume24h:n(f.volume_24h_quote)||n(f.volume_24h),
+    high24h:n(s.high_24h)||n(f.high_24h),low24h:n(s.low_24h)||n(f.low_24h),
+    change24h:n(s.change_percentage)||n(f.change_percentage),markPrice:n(f.mark_price)||n(f.markPrice),
+    indexPrice:n(f.index_price)||n(f.indexPrice),contractStatus:contract.status||'trading',
+    contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
+    valueScore:value*Math.max(0.1,Math.min(1,volume/1000000)),
+    decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
+    dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),updatedAt:Date.now()};
+}
+function publishMarketCache(){
+  state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
   state.updatedAt=Date.now();
 }
-
+function rebuild(){
+  marketCache.clear();
+  for(const symbol of futuresContracts.keys())if(usdtPair(symbol)){
+    const r=buildMarket(symbol); marketCache.set(symbol,r);
+  }
+  publishMarketCache();
+}
+function updateOneMarket(symbol){
+  if(!usdtPair(symbol)||!futuresContracts.has(symbol))return null;
+  const r=buildMarket(symbol); marketCache.set(symbol,r); publishMarketCache(); return r;
+}
+async function tradeSymbol(r){
+  if(!r||!r.dataComplete||liveTradeLock)return;
+  if(state.position){
+    if(state.position.symbol!==r.symbol)return;
+    const pnl=state.position.notional*(state.position.entrySpread-r.spread);
+    if(r.net<=0.0002||pnl>=state.position.notional*0.0008){
+      if(!state.position.live)return;
+      liveTradeLock=true; state.liveBusy=true;
+      try{
+        await executeLiveClose(state.position,r);
+        state.arbitrageCapital+=pnl; state.totalCapital+=pnl; state.realizedPnl+=pnl;
+        state.trades.unshift({time:Date.now(),symbol:r.symbol,direction:state.position.direction,notional:state.position.notional,entryNet:state.position.entryNet,exitNet:r.net,pnl});
+        state.trades=state.trades.slice(0,30); state.position=null;
+      }catch(e){state.liveError=String(e?.message||e).slice(0,180);state.liveTrading=false}
+      finally{state.liveBusy=false;liveTradeLock=false}
+    }
+    return;
+  }
+  if(state.liveTrading&&!state.liveBusy&&r.net>=OPEN_NET){
+    liveTradeLock=true; state.liveBusy=true;
+    try{await executeLiveOpen(r)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
+    finally{state.liveBusy=false;liveTradeLock=false}
+  }
+}
 async function trade(){
   if(state.position){
-    const r=state.market.find(x=>x.symbol===state.position.symbol);
-    if(r){
-      const pnl=state.position.notional*(state.position.entrySpread-r.spread);
-      if(r.net<=0.0002||pnl>=state.position.notional*0.0008){
-        if(state.position.live){
-          try{await executeLiveClose(state.position,r)}
-          catch(e){state.liveError=String(e?.message||e).slice(0,180);state.liveTrading=false;return}
-        }
-        state.arbitrageCapital+=pnl;
-        state.totalCapital+=pnl;
-        state.realizedPnl+=pnl;
-        state.trades.unshift({time:Date.now(),symbol:r.symbol,direction:state.position.direction,notional:state.position.notional,entryNet:state.position.entryNet,exitNet:r.net,pnl});
-        state.trades=state.trades.slice(0,30);
-        state.position=null;
-      }
-    }
+    const r=marketCache.get(state.position.symbol); if(r)await tradeSymbol(r); return;
   }
-  if(!state.position&&state.liveTrading&&!state.liveBusy){
-    const r=state.market.find(x=>x.net>=OPEN_NET && x.dataComplete);
-    if(r){
-      try{await executeLiveOpen(r)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
-    }
+  if(state.liveTrading&&!state.liveBusy){
+    const r=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net)[0];
+    if(r)await tradeSymbol(r);
   }
+}
+function onMarketUpdate(symbol){
+  const r=updateOneMarket(symbol); if(!r)return;
+  state.wsLastUpdate=Date.now();
+  void tradeSymbol(r);
 }
 
 function closeWS(){
@@ -372,9 +385,10 @@ function connectWS(force=false){
             wsUpdatedAt:Date.now()
           });
         }
-        rebuild();
-        trade();
-        state.wsLastUpdate=Date.now();
+        for(const r of rows){
+          const symbol=r.currency_pair||r.s||r.contract;
+          if(symbol && usdtPair(symbol)) onMarketUpdate(symbol);
+        }
       }catch(e){ state.error='Gate实时数据解析异常'; }
     });
     ws.on('error',()=>{ if(generation===wsGeneration){ if(kind==='spot')spotOpen=false;else futuresOpen=false; sync(); }});
@@ -403,7 +417,7 @@ async function scan(){
     for(const x of contracts||[])if(x.name&&usdtPair(x.name)&&(!x.in_delisting||x.in_delisting===false)&&x.status!=='delisted')futuresContracts.set(x.name,x);
     for(const x of s||[])if(x.currency_pair&&usdtPair(x.currency_pair))spot.set(x.currency_pair,x);
     for(const x of f||[])if(x.contract&&usdtPair(x.contract))futures.set(x.contract,x);
-    rebuild();trade();connectWS();state.error=null;
+    rebuild();connectWS();state.error=null;
   }catch(e){
     state.error=e.name==='AbortError'?'Gate行情超时':e.message;
     if(state.market.length)connectWS();
