@@ -5,7 +5,7 @@ const WebSocket=require('ws');
 const PORT=process.env.PORT||10000;
 const FEE=0.001;
 const SLIPPAGE=0.0006;
-const OPEN_NET=0.0015;
+const OPEN_NET=0.0015;\nconst MAX_MARKETS=1200;
 
 const state={
   totalCapital:100,
@@ -24,7 +24,7 @@ const state={
 const spot=new Map();
 const futures=new Map();
 const futuresContracts=new Map();
-let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
+let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;\nlet refreshTimer=null;\nfunction scheduleRefresh(){\n  if(refreshTimer)return;\n  refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},500);\n}
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function usdtPair(s){
@@ -75,7 +75,7 @@ function rebuild(){
       decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
       updatedAt:Date.now()
     };
-  }).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net);
+  }).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
   state.updatedAt=Date.now();
 }
 
@@ -159,7 +159,7 @@ function connectWS(force=false){
             wsUpdatedAt:Date.now()
           });
         }
-        rebuild();trade();state.wsLastUpdate=Date.now();state.error=null;
+        scheduleRefresh();
       }catch(e){ state.error='Gate实时数据解析异常'; }
     });
     ws.on('error',()=>{ if(generation===wsGeneration){ if(kind==='spot')spotOpen=false;else futuresOpen=false; sync(); }});
@@ -251,4 +251,4 @@ http.createServer((req,res)=>{
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
-scan();setInterval(scan,15000);
+scan();setInterval(scan,20000);
