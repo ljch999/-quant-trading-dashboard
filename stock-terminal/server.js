@@ -207,7 +207,7 @@ input{background:#081522;color:#fff;border:1px solid #29445f;border-radius:8px;p
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #16283b;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:#8195aa;font-weight:500}
 .scroll{overflow:auto}.nav{position:fixed;bottom:0;left:0;right:0;height:68px;display:grid;grid-template-columns:repeat(4,1fr);background:#091625f5;border-top:1px solid #1c3048;z-index:10}.nav button{border:0;border-radius:0;background:transparent;color:#8195aa}.nav button.on{color:#fff;background:#11263d}.empty{height:60vh;display:flex;align-items:center;justify-content:center;color:#70859b}
 @media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}table{font-size:11px}}
-</style><body><header><b>Gate 智能套利中心</b><span class="muted">模拟盘 · 自动扫描</span></header><main>
+</style><body><header><b>Gate 智能套利中心</b><span class="muted">模拟盘 · Gate实时套利</span></header><main>
 <section id="p1" class="page on"><div class="grid">
 <div class="box"><div class="muted">总账户</div><div id="total" class="big">100.00 USDT</div></div>
 <div class="box"><div class="muted">套利账户</div><div id="arb" class="big">100.00 USDT</div></div>
@@ -228,7 +228,7 @@ function toggle(){open=!open;document.getElementById('coins').style.display=open
 async function resetAll(){await fetch('/api/reset',{method:'POST'});refresh()}
 async function setArb(){const v=Number(document.getElementById('amount').value);if(v>0){await fetch('/api/arbitrage?value='+v,{method:'POST'});document.getElementById('msg').textContent='已设置 '+v+' USDT';refresh()}}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
-async function refresh(){try{const s=await(await fetch('/api/state?t='+Date.now())).json();
+async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
 total.textContent=s.totalCapital.toFixed(2)+' USDT';arb.textContent=s.arbitrageCapital.toFixed(2)+' USDT';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.net+':'+x.funding+':'+x.decision).join('|');
@@ -251,4 +251,4 @@ http.createServer((req,res)=>{
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
-scan();setInterval(scan,10000);
+scan();setInterval(scan,15000);
