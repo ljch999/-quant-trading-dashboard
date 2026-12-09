@@ -115,9 +115,13 @@ function subscribe(ws,channel,pairs){
     ws.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel,event:'subscribe',payload:pairs.slice(i,i+100)}));
 }
 
-function connectWS(){
+let wsPairsKey='';
+function connectWS(force=false){
   const pairs=state.market.map(x=>x.symbol);
   if(!pairs.length)return;
+  const key=pairs.join(',');
+  if(!force && key===wsPairsKey && spotWS && futuresWS && spotWS.readyState===1 && futuresWS.readyState===1) return;
+  wsPairsKey=key;
   closeWS();
   function open(url,channel,kind){
     const ws=new WebSocket(url);
@@ -146,7 +150,7 @@ function connectWS(){
     ws.on('close',()=>{
       state.wsConnected=false;
       clearTimeout(reconnectTimer);
-      reconnectTimer=setTimeout(connectWS,2000);
+      reconnectTimer=setTimeout(()=>connectWS(true),2000);
     });
     return ws;
   }
