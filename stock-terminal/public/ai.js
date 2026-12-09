@@ -21,7 +21,7 @@ async function ask(){
   const typing={role:"assistant",content:"正在思考…"};history.push(typing);render();
   try{
     const r=await fetch("/api/ai/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:history.filter(m=>m!==typing).slice(-20)})});
-    const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"AI暂时无法回答");
+    const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"AI接口请求失败");
     history.pop();history.push({role:"assistant",content:d.answer||"暂无回答"});render();save();
   }catch(e){history.pop();history.push({role:"assistant",content:"AI连接失败："+e.message});render();save()}
   finally{send.disabled=false;send.textContent="↑";prompt.focus()}
