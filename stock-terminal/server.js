@@ -6,7 +6,7 @@ const crypto=require('crypto');
 const PORT=process.env.PORT||10000;
 const FEE=0.001;
 const SLIPPAGE=0.0006;
-const OPEN_NET=0.0015;
+const OPEN_NET=0;
 const MAX_MARKETS=Infinity;
 const DISPLAY_MARKETS=100;
 const FUNDING_PRIORITY_WINDOW_SEC=900;
@@ -364,7 +364,7 @@ async function tradeSymbol(r){
     }
     return;
   }
-  if(state.liveTrading&&!state.liveBusy&&r.net>=OPEN_NET){
+  if(state.liveTrading&&!state.liveBusy&&r.net>0){
     liveTradeLock=true; state.liveBusy=true;
     try{await executeLiveOpen(r)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
     finally{state.liveBusy=false;liveTradeLock=false}
@@ -382,7 +382,7 @@ async function trade(){
   const ranked=rankedMarkets();
   for(const r of ranked){
     if(!r.dataComplete)continue;
-    if(r.net<OPEN_NET)continue;
+    if(r.net<=0)continue;
     await tradeSymbol(r);
     break;
   }
