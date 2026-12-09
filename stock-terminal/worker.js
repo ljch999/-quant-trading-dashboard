@@ -21,7 +21,17 @@ function decide(frames,p){
   const tl=z.bull&&z.above?52+trend+mom+vol:0,ts=z.bear&&z.below?52+trend+mom+vol:0,bl=breakUpQuality&&close>high?70+trend+mom+vol:0,bs=breakDnQuality&&close<low?70+trend+mom+vol:0;
   const ml=z.rsi>54&&z.rsi<72&&close>prev?48+mom+vol:0,ms=z.rsi<46&&z.rsi>28&&close<prev?48+mom+vol:0,rl=z.bull&&p>high&&prev<=high&&z.volume?68+trend+mom+vol:0,rs=z.bear&&p<low&&prev>=low&&z.volume?68+trend+mom+vol:0;
   const meanL=z.rsi<30&&close>prev?42+(30-z.rsi)*1.1:0,meanS=z.rsi>70&&close<prev?42+(z.rsi-70)*1.1:0;
-  for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
+// 震荡专用：不要求极端 RSI，利用区间上下沿 + ATR 距离 + 反转K线寻找来回波动机会。
+const rangeWidth=Math.max(z.high-z.low,atr*2);
+const nearLow=(close-z.low)<=Math.max(atr*.45,p*.0012);
+const nearHigh=(z.high-close)<=Math.max(atr*.45,p*.0012);
+const rangeMid=(z.high+z.low)/2;
+const rangePos=rangeWidth?clamp((close-rangeMid)/rangeWidth*2,-1,1):0;
+const bullReversal=close>prev&&close>=z.l;
+const bearReversal=close<prev&&close<=z.h;
+const rangeL=nearLow&&bullReversal&&z.rsi<55?58+clamp((z.low-close+atr*.45)/Math.max(atr,.0000001)*8,0,10)+clamp((52-z.rsi)*.7,0,10)+(z.volume?3:0):0;
+const rangeS=nearHigh&&bearReversal&&z.rsi>45?58+clamp((close-z.high+atr*.45)/Math.max(atr,.0000001)*8,0,10)+clamp((z.rsi-48)*.7,0,10)+(z.volume?3:0):0;
+  for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS],["LONG","震荡区间",rangeL],["SHORT","震荡区间",rangeS]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
  }
  const h=info["1h"];
  let hLive=null,hBias="FLAT",hLongScore=50,hShortScore=50;
@@ -41,7 +51,7 @@ function decide(frames,p){
  }
  const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;
  const regime=env?(envTrend>=16&&envAtrPct>=0.0025?"trend":envAtrPct>=0.008?"volatile":envTrend<=8?"range":"mixed"):"mixed";
- const filteredCandidates=candidates.filter(x=>regime==="range"?x.strategy==="均值回归"||x.strategy==="动量":regime==="trend"||regime==="volatile"?x.strategy!=="均值回归":true);
+ const filteredCandidates=candidates.filter(x=>regime==="range"?x.strategy==="震荡区间"||x.strategy==="均值回归"||x.strategy==="动量":regime==="trend"||regime==="volatile"?x.strategy!=="均值回归"&&x.strategy!=="震荡区间":true);
  const scoreSide=side=>{let total=0,w=0,agree=0,quality=0,stretch=0;
   for(const tf of shortTfs){const z=info[tf];if(!z)continue;const ww=weights[tf];w+=ww;const aligned=(side==="LONG"&&z.bull)||(side==="SHORT"&&z.bear);
    if(aligned){agree+=ww;total+=(z.trend+z.mom+z.vol+24)*ww}else total+=Math.max(0,10-z.trend*.2)*ww;
@@ -74,7 +84,7 @@ function decide(frames,p){
  const analysis=[{type:"filter",name:"1h方向过滤",score:h?Number((hBias==="LONG"?hLongScore:hBias==="SHORT"?hShortScore:Math.max(hLongScore,hShortScore)).toFixed(1)):null,detail:h?("1h "+(hBias==="LONG"?"偏多":hBias==="SHORT"?"偏空":"震荡")+" · 实时多 "+hLongScore.toFixed(1)+" / 空 "+hShortScore.toFixed(1)+" · 仅作方向过滤，不直接开仓"):"等待1h数据"},...modes.map(x=>({type:"style",name:"短线 "+x.side,score:Number(x.score.toFixed(1))})),...shortTfs.filter(tf=>info[tf]).map(tf=>{const z=info[tf];return{type:"tf",name:tf,score:Number((z.trend+z.mom+z.vol).toFixed(1)),detail:(z.bull?"偏多":"偏空")+" · RSI "+z.rsi.toFixed(0)+(z.breakUp?" · 突破上沿":z.breakDn?" · 跌破下沿":"")}})].slice(0,12);
  if(!best||best.score<54||!best.best)return{side:"WAIT",score:Number((best?.score||0).toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:info["5m"]?.atr||info["15m"]?.atr||0,waitReason:"没有有效短线候选",analysis};
  const gap=best.score-modes[1].score;const entryFloor=regime==="trend"?63:regime==="volatile"?68:regime==="range"?64:65;const volPct=(best.best.atr||p*.003)/Math.max(p,1);const volAdj=volPct>.012?3:volPct>.008?2:volPct<.003?-1:0;const dynamicFloor=clamp(entryFloor+volAdj,60,71);const dynamicGap=best.score>=88?1.5:best.score>=80?2:2.5;if(best.score<dynamicFloor||gap<dynamicGap){const reason=best.score<dynamicFloor?best.side+"评分 "+best.score.toFixed(1)+" < "+dynamicFloor.toFixed(1)+" 动态开仓线":"多空分差 "+gap.toFixed(1)+" < "+dynamicGap.toFixed(1)+" 动态确认线";return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,waitReason:reason,analysis};}
- const q=best.best;return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),hLongScore:Number(hLongScore.toFixed(1)),hShortScore:Number(hShortScore.toFixed(1)),hBias,at:q.atr,text:"短线快进快出："+q.tf+" · "+q.strategy+" · "+q.side+" · 1h方向过滤 + 30m环境 + 15m确认 + 5m执行",analysis,evidence:q,regime:"short",marketRegime:regime};
+ const q=best.best;return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),hLongScore:Number(hLongScore.toFixed(1)),hShortScore:Number(hShortScore.toFixed(1)),hBias,at:q.atr,text:"短线快进快出："+q.tf+" · "+q.strategy+" · "+q.side+" · "+(regime==="range"?"震荡区间来回策略 · 支撑/压力/ATR反转确认":regime==="trend"?"趋势策略":"波动/突破策略")+" · 1h方向过滤 + 30m环境 + 15m确认 + 5m执行",analysis,evidence:q,regime:"short",marketRegime:regime};
 }
 function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",score:null,longScore:null,shortScore:null,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
