@@ -2,7 +2,7 @@ const{createClient}=require("redis");const R=process.env.REDIS_URL,G="https://ap
 let decisionLogAt=0;
 let liveTicker={price:0,at:0};
 let marketCache={c5:[],c15:[],c30:[],c1h:[],updatedAt:0};
-let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",score:null,longScore:null,shortScore:null,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0,pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0,rangeLastEntry:0,rangeLastExit:0,rangeLastSide:"",rangeFailStreak:0,rangePausedUntil:0};
+let s={enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"等待实时市场信号",score:null,longScore:null,shortScore:null,aiProvider:OPENAI_API_KEY?"OpenAI":"本地AI",aiModel:OPENAI_MODEL,aiConfidence:null,aiAction:"WAIT",aiReason:"等待OpenAI二次判断",aiAt:0,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:0,pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0,rangeLastEntry:0,rangeLastExit:0,rangeLastSide:"",rangeFailStreak:0,rangePausedUntil:0};
 const H={"User-Agent":"Jiacheng-AI-Master/4.0","Accept":"application/json"};
 const j=async u=>{let x=await fetch(u,{headers:H});if(!x.ok)throw Error("Gate "+x.status);return x.json()};const safe=async u=>{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000);try{const x=await fetch(u,{headers:H,signal:ctl.signal});if(!x.ok)throw Error("Gate "+x.status);return await x.json()}catch(e){console.error("Market data:",e.name==="AbortError"?"timeout":e.message);return[]}finally{clearTimeout(tm)}};
 const P=x=>Array.isArray(x)&&x.length>=6?{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]}:x&&typeof x==="object"&&x.t!=null?{t:+x.t,v:+x.v||0,c:+x.c,h:+x.h,l:+x.l,o:+x.o}:null;
@@ -11,6 +11,27 @@ const RS=(a,n=14)=>{if(a.length<n+1)return 50;let g=0,l=0;for(let i=a.length-n;i
 const AT=(c,n=14)=>{if(c.length<n+1)return 0;let z=0;for(let i=c.length-n;i<c.length;i++)z+=Math.max(c[i].h-c[i].l,Math.abs(c[i].h-c[i-1].c),Math.abs(c[i].l-c[i-1].c));return z/n};
 const add=(text,pnl=0)=>{s.orders.push({time:new Date().toLocaleTimeString("zh-CN"),text,pnl});s.orders=s.orders.slice(-50)};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const OPENAI_API_KEY=process.env.OPENAI_API_KEY||"";
+const OPENAI_MODEL=process.env.OPENAI_MODEL||"gpt-6.2-sol";
+let openaiBusy=false,openaiLastRequest=0;
+let openaiOverlay=null;
+async function askOpenAI(q,price){
+ if(!OPENAI_API_KEY||openaiBusy||Date.now()-openaiLastRequest<8000)return;
+ openaiBusy=true;openaiLastRequest=Date.now();
+ try{
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),8000);
+  const payload={model:OPENAI_MODEL,input:[
+   {role:"system",content:"你是佳成量化交易系统的高级决策层。你不能直接下真实订单，只能基于本地量化引擎已经计算好的数据做二次判断。目标是灵活捕捉机会，同时避免追涨杀跌和无意义震荡交易。必须返回JSON。action只能是 LONG、SHORT、WAIT、REDUCE、EXIT、REVERSE；side只能是 LONG、SHORT、WAIT；confidence为0到1。"},
+   {role:"user",content:JSON.stringify({price,local:{side:q.side,score:q.score,longScore:q.longScore,shortScore:q.shortScore,regime:q.marketRegime,metaRegime:q.metaRegime,strategy:q.evidence?.strategy,timeframe:q.evidence?.tf,hBias:q.hBias,waitReason:q.waitReason},positions:s.positions.map(p=>({side:p.side,entry:p.entry,unrealized:p.unrealized,score:p.score,strategy:p.strategy})),risk:{equity:s.equity,balance:s.balance,allocated:s.allocated}})}
+  ],text:{format:{type:"json_schema",name:"trade_decision",strict:true,schema:{type:"object",properties:{action:{type:"string",enum:["LONG","SHORT","WAIT","REDUCE","EXIT","REVERSE"]},side:{type:"string",enum:["LONG","SHORT","WAIT"]},confidence:{type:"number"},targetExposure:{type:"number"},reason:{type:"string"}},required:["action","side","confidence","targetExposure","reason"],additionalProperties:false}}}};
+  const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",headers:{"Content-Type":"application/json","Authorization:"Bearer "+OPENAI_API_KEY},body:JSON.stringify(payload),signal:ctl.signal});
+  clearTimeout(tm);if(!res.ok)throw Error("OpenAI "+res.status);
+  const data=await res.json(),raw=data.output_text||data.output?.flatMap(x=>x.content||[]).find(x=>x.type==="output_text")?.text||"";
+  const parsed=JSON.parse(raw);openaiOverlay={...parsed,at:Date.now(),model:OPENAI_MODEL};
+  s.aiProvider="OpenAI";s.aiModel=OPENAI_MODEL;s.aiConfidence=Number(parsed.confidence)||0;s.aiAction=parsed.action;s.aiReason=parsed.reason;s.aiAt=Date.now();await save();
+ }catch(e){s.aiProvider=OPENAI_API_KEY?"OpenAI连接失败·本地AI继续":"本地AI";s.aiError=e.name==="AbortError"?"timeout":e.message}
+ finally{openaiBusy=false}
+}
 function decide(frames,p){
  const info={},candidates=[],weights={"5m":1,"15m":1.2,"30m":1.05},shortTfs=["5m","15m","30m"];
  let metaRegime="mixed",transitionMode=false,transitionConflict=false,volatilityExpansion=false,dir5=0,dir15=0;
@@ -138,7 +159,18 @@ async function tick(){
  s.enabled=!!ctl.enabled;
  const nowMs=Date.now();let t=liveTicker.price?[{last:String(liveTicker.price)}]:await safe(G+"/tickers?contract=BTC_USDT");if(nowMs-(marketCache.updatedAt||0)>=1200||!marketCache.c5.length){const raw=await Promise.all([safe(G+"/candlesticks?contract=BTC_USDT&interval=5m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=15m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=30m&limit=120"),safe(G+"/candlesticks?contract=BTC_USDT&interval=1h&limit=120")]);marketCache={c5:raw[0],c15:raw[1],c30:raw[2],c1h:raw[3],updatedAt:nowMs};}let c5=marketCache.c5,c15=marketCache.c15,c30=marketCache.c30,c1h=marketCache.c1h,price=+(t[0]?.last||0);s.lastPrice=price;if(!price){s.analysis=[{name:"实时行情",score:null,detail:"等待 Gate 行情数据"}];await save();return;}
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h=c1h.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(b.length<40||c.length<35||m.length<30||h.length<30){s.analysis=[{name:"实时行情",score:null,detail:"正在等待足够的短线K线数据"},{name:"数据进度",score:null,detail:"1h "+h.length+" · 5m "+c.length+" · 15m "+b.length+" · 30m "+m.length},{name:"连接状态",score:null,detail:"单周期请求超时不会再卡死，系统会继续重试"}];s.decision="WAIT";s.decisionText="正在收集多周期行情数据";await save();return}
- let q=decide({"1h":h,"5m":c,"15m":b,"30m":m},price);// 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。
+ let q=decide({"1h":h,"5m":c,"15m":b,"30m":m},price);
+ if(OPENAI_API_KEY&&!openaiBusy&&Date.now()-openaiLastRequest>=8000)askOpenAI(q,price).catch(()=>{});
+ const ai=openaiOverlay&&Date.now()-openaiOverlay.at<15000?openaiOverlay:null;
+ if(ai){
+  q.aiAction=ai.action;q.aiConfidence=ai.confidence;q.aiReason=ai.reason;q.aiTargetExposure=ai.targetExposure;q.aiModel=ai.model;
+  if(ai.action==="WAIT"&&ai.confidence>=.65){q.side="WAIT";q.waitReason="OpenAI二次判断：等待更高质量机会 · "+ai.reason}
+  else if((ai.action==="LONG"||ai.action==="SHORT")&&ai.confidence>=.82){
+   if(q.side===ai.action)q.score=Number(clamp(q.score+3*ai.confidence,0,99).toFixed(1));
+   else if(q.side==="WAIT"&&ai.confidence>=.9){q.side=ai.action;q.score=Number(clamp(62+12*ai.confidence,0,99).toFixed(1));}
+  }
+ }
+ // 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。
 // 强反转确认：新方向评分足够高且来自趋势跟随/突破，普通回调不直接反手。
 q.reverseConfirmed=q.side!=="WAIT"&&q.score>=72&&((q.text||"").includes("趋势跟随")||(q.text||"").includes("突破")||(q.text||"").includes("急拉反转")||(q.text||"").includes("急跌反转")||(q.text||"").includes("趋势切换"));
 s.decision=q.side;s.score=Number.isFinite(Number(q.score))?Number(q.score):null;s.longScore=Number.isFinite(Number(q.longScore))?Number(q.longScore):null;s.shortScore=Number.isFinite(Number(q.shortScore))?Number(q.shortScore):null;
@@ -353,5 +385,5 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  s.totalRisk=s.positions.reduce((x,p)=>x+Math.abs((p.entry-p.sl)*p.qty),0);s.totalMargin=s.positions.reduce((x,p)=>x+(p.margin||0),0);s.equity=s.balance+s.allocated+s.positions.reduce((x,p)=>x+(p.margin||0)+(p.unrealized||0),0);s.peak=Math.max(s.peak,s.equity);s.maxdd=Math.max(s.maxdd,(s.peak-s.equity)/Math.max(1,s.peak)*100);await save()
 }
 async function fastTicker(){for(;;){try{const t=await safe(G+"/tickers?contract=BTC_USDT");const price=+(t[0]?.last||0);if(price){liveTicker={price,at:Date.now()};s.lastPrice=price;for(const p of s.positions||[]){const d=p.side==="LONG"?1:-1;p.unrealized=(price-p.entry)*p.qty*d;}s.equity=s.balance+s.allocated+(s.positions||[]).reduce((z,p)=>z+(p.margin||0)+(p.unrealized||0),0);await save()}}catch(e){console.error("Fast ticker:",e.message)}await new Promise(z=>setTimeout(z,250))}}
-async function main(){await r.connect();let x=JSON.parse(await r.get("jc:state")||"null");if(x)s={...s,...x};console.log("Jiacheng AI Master adaptive strategy worker started · fast ticker 250ms · AI 250ms · candles 1.2s");fastTicker().catch(e=>console.error("Fast ticker stopped:",e));for(;;){try{await tick()}catch(e){console.error(e.message)}await new Promise(z=>setTimeout(z,250))}}
+async function main(){await r.connect();let x=JSON.parse(await r.get("jc:state")||"null");if(x)s={...s,...x};console.log("Jiacheng AI Master adaptive strategy worker started · fast ticker 250ms · AI 250ms · candles 1.2s · OpenAI "+(OPENAI_API_KEY?"enabled":"fallback-local"));fastTicker().catch(e=>console.error("Fast ticker stopped:",e));for(;;){try{await tick()}catch(e){console.error(e.message)}await new Promise(z=>setTimeout(z,250))}}
 main().catch(e=>{console.error(e);process.exit(1)})
