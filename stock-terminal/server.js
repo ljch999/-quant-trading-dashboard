@@ -7,7 +7,7 @@ const PORT=process.env.PORT||10000;
 const FEE=0.001;
 const SLIPPAGE=0.0006;
 const OPEN_NET=0.0015;
-const MAX_MARKETS=1200;
+const MAX_MARKETS=Infinity;
 const DISPLAY_MARKETS=100;
 const FUNDING_PRIORITY_WINDOW_SEC=900;
 
@@ -20,6 +20,9 @@ const state={
   market:[],
   updatedAt:0,
   scanCount:0,
+  scannedMarkets:0,
+  prioritySymbol:'',
+  priorityFundingSeconds:0,
   error:null,
   wsConnected:false,
   wsLastUpdate:0,
@@ -299,9 +302,24 @@ function fundingPriority(a){
   if(sec<=FUNDING_PRIORITY_WINDOW_SEC)return 700000;
   return 0;
 }
+function analysisSort(a,b){
+  return fundingPriority(b)-fundingPriority(a)
+    || Number(b?.fundingUrgency||0)-Number(a?.fundingUrgency||0)
+    || Number(b?.valueScore||0)-Number(a?.valueScore||0)
+    || Number(b?.net||0)-Number(a?.net||0);
+}
+function rankedMarkets(){
+  return [...marketCache.values()].filter(x=>usdtPair(x.symbol)).sort(analysisSort);
+}
+function updatePriorityState(){
+  const first=rankedMarkets()[0];
+  state.scannedMarkets=marketCache.size;
+  state.prioritySymbol=first?.symbol||'';
+  state.priorityFundingSeconds=first?.fundingNext?Math.max(0,first.fundingNext-Date.now()/1000):0;
+}
 function publishMarketCache(immediate=false){
   if(immediate){
-    state.market=[...marketCache.values()].sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
+    state.market=rankedMarkets().slice(0,DISPLAY_MARKETS);
     state.updatedAt=Date.now();
     return;
   }
@@ -317,11 +335,16 @@ function rebuild(){
   for(const symbol of futuresContracts.keys())if(usdtPair(symbol)){
     const r=buildMarket(symbol); marketCache.set(symbol,r);
   }
+  updatePriorityState();
   publishMarketCache(true);
 }
 function updateOneMarket(symbol){
   if(!usdtPair(symbol)||!futuresContracts.has(symbol))return null;
-  const r=buildMarket(symbol); marketCache.set(symbol,r); publishMarketCache(); return r;
+  const r=buildMarket(symbol);
+  marketCache.set(symbol,r);
+  updatePriorityState();
+  publishMarketCache();
+  return r;
 }
 async function tradeSymbol(r){
   if(!r||!r.dataComplete||liveTradeLock)return;
@@ -349,21 +372,27 @@ async function tradeSymbol(r){
 }
 async function trade(){
   if(state.position){
-    const r=marketCache.get(state.position.symbol); if(r)await tradeSymbol(r); return;
-  }
-  if(state.liveTrading&&!state.liveBusy){
-    const all=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete);
-    const priority=all.filter(x=>x.fundingSoon||x.net>=OPEN_NET*2)
-      .sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net);
-    const r=(priority.length?priority:all.sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net))[0];
+    const r=marketCache.get(state.position.symbol);
     if(r)await tradeSymbol(r);
+    return;
+  }
+  if(!state.liveTrading||state.liveBusy||liveTradeLock)return;
+  // 全量市场始终参与排序；资金费率越接近，越优先进入策略分析队列。
+  // 只有分析完成且满足净价差阈值的市场才允许触发实盘开仓。
+  const ranked=rankedMarkets();
+  for(const r of ranked){
+    if(!r.dataComplete)continue;
+    if(r.net<OPEN_NET)continue;
+    await tradeSymbol(r);
+    break;
   }
 }
 function onMarketUpdate(symbol){
   const r=updateOneMarket(symbol); if(!r)return;
   state.wsLastUpdate=Date.now();
-  // Every market remains event-driven; funding countdown only changes priority, never removes a market from monitoring.
-  void tradeSymbol(r);
+  // 所有币种都继续由WebSocket实时监控；单个行情更新后重新按资金费率倒计时全局排序。
+  // 不再因为某个币先更新就绕过全局优先级。
+  void trade();
 }
 
 function closeWS(){
@@ -449,7 +478,7 @@ async function scan(){
     for(const x of contracts||[])if(x.name&&usdtPair(x.name)&&(!x.in_delisting||x.in_delisting===false)&&x.status!=='delisted')futuresContracts.set(x.name,x);
     for(const x of s||[])if(x.currency_pair&&usdtPair(x.currency_pair))spot.set(x.currency_pair,x);
     for(const x of f||[])if(x.contract&&usdtPair(x.contract))futures.set(x.contract,x);
-    rebuild();connectWS();state.error=null;
+    rebuild();connectWS();state.error=null; console.log('MARKET_SCAN_ALL markets='+marketCache.size+' priority='+state.prioritySymbol+' fundingSec='+Math.round(state.priorityFundingSeconds));
   }catch(e){
     state.error=e.name==='AbortError'?'Gate行情超时':e.message;
     if(state.market.length)connectWS();
@@ -523,7 +552,7 @@ if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || 
   lastMarketSignature=marketSignature; lastMarketRender=Date.now();
   markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+(x.spotBid?x.spotBid.toFixed(6):'--')+'</td><td>'+(x.spotAsk?x.spotAsk.toFixed(6):'--')+'</td><td>'+(x.futuresBid?x.futuresBid.toFixed(6):'--')+'</td><td>'+(x.futuresAsk?x.futuresAsk.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.volume24h||0)/1000000).toFixed(2)+'M</td><td>'+((x.change24h||0)).toFixed(2)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+(x.dataComplete?'完整':x.decision)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="15">暂无币种</td></tr>';
 }
-scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
+scan.textContent='已扫描全部 '+(s.scannedMarkets||s.market.length)+' 个币种 · 当前展示优先级前 '+s.market.length+' · '+(s.prioritySymbol?('优先分析 '+s.prioritySymbol+'（资金倒计时 '+Math.max(0,Math.floor(s.priorityFundingSeconds))+' 秒） · '):'')+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
 trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
 }catch(e){}}
 refresh();setInterval(refresh,2000);
