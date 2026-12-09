@@ -38,7 +38,7 @@ function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 let runtimeGate={key:'',secret:''};
 function gateCredential(name){
   const runtime=name==='GATE_API_KEY'?runtimeGate.key:runtimeGate.secret;
-  const raw=String(runtime||process.env[name]??'').replace(/^\uFEFF/,'').trim();
+  const raw=String(runtime || process.env[name] || '').replace(/^\uFEFF/,'').trim();
   if((raw.startsWith('"')&&raw.endsWith('"'))||(raw.startsWith("'")&&raw.endsWith("'"))) return raw.slice(1,-1).trim();
   return raw;
 }
