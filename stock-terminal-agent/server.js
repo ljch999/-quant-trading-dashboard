@@ -178,9 +178,7 @@ async function placeFundingArb(o){
     }
     throw e;
   }
-  const trade={id:Date.now().toString(),pair:o.pair,notional,spotOrder:spot?.id||null,futuresOrder:fut?.id||null,fundingAt:o.nextFundingAt,status:"OPEN",createdAt:now()};
-  state.trades.unshift(trade); state.trades=state.trades.slice(0,100);
-  return trade;
+  }
 }
 async function closeTrade(trade){
   // Conservative close endpoint: caller must confirm positions exist; use market IOC on both legs.
@@ -195,7 +193,7 @@ async function closeTrade(trade){
   const asset=accounts.find(x=>x.currency===base);
   const qty=n(asset?.available);
   if(qty>0){
-    await gate("POST","/spot/orders",{auth:true,body:{currency_pair:pair,type:"market",account:"spot",side:"sell",amount:qty.toString()}});
+    await gate("POST","/spot/orders",{auth:true,body:{currency_pair:pair,type:"market",account:"spot",side:"sell",amount:qty.toString(),time_in_force:"ioc"}});
   }
   trade.status="CLOSED"; trade.closedAt=now();
 }
