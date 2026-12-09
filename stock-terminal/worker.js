@@ -177,7 +177,7 @@ s.decision=q.side;s.score=Number.isFinite(Number(q.score))?Number(q.score):null;
 if(Date.now()-decisionLogAt>=5000){
   const confirmLog=s.pendingSide===q.side?(s.pendingCount||0):0;
   const logBase=q.marketRegime==="trend"?63:q.marketRegime==="volatile"?68:q.marketRegime==="range"?64:65;const logVol=(q.at||0)/Math.max(s.lastPrice||1,1);const logAdj=logVol>.012?3:logVol>.008?2:logVol<.003?-1:0;const logDynamicFloor=clamp(logBase+logAdj,60,71);const logFloor=clamp(logDynamicFloor-(confirmLog>=10?6:confirmLog>=6?4.5:confirmLog>=3?2.5:0)-(q.hBias===q.side?1.5:0),56,logDynamicFloor);
-  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score>=logFloor&&confirmLog>=3?"连续确认充分，动态放宽入场门槛":q.score>=92?"强信号可直接执行":q.score<dynamicEntryFloor?"评分低于开仓线":"等待确认");
+  const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score>=logFloor&&confirmLog>=3?"连续确认充分，动态放宽入场门槛":q.score>=92?"强信号可直接执行":q.score<logDynamicFloor?"评分低于开仓线":"等待确认");
   console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"确认",s.pendingSide,s.pendingCount,"enabled",s.enabled,"allocated",s.allocated.toFixed(2),"1h",q.hBias||"—");
   decisionLogAt=Date.now();
 }
