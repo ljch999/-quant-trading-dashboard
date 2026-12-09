@@ -178,7 +178,6 @@ async function placeFundingArb(o){
     }
     throw e;
   }
-  }
 }
 async function closeTrade(trade){
   // Conservative close endpoint: caller must confirm positions exist; use market IOC on both legs.
