@@ -189,6 +189,31 @@ app.post('/api/ai/analyze',async(req,res)=>{
   }catch(e){res.status(500).json({ok:false,error:safeError(e)})}
 });
 
+app.post('/api/ai/chat',async(req,res)=>{
+  if(!OPENAI_KEY) return res.status(503).json({ok:false,error:'AI 服务未配置 OPENAI_API_KEY'});
+  try{
+    const message=String(req.body?.message||'').trim().slice(0,4000);
+    if(!message)return res.status(400).json({ok:false,error:'请输入问题'});
+    const history=Array.isArray(req.body?.history)?req.body.history.slice(-10):[];
+    const prompt=[
+      '你是佳成量化交易系统里的独立 AI 助手。你的交流方式要像高级通用 AI 助手：理解上下文、直接回答问题、解释原因、给出步骤和建议。',
+      '你可以回答量化交易、技术分析、风险控制、程序设计、当前这个交易系统的使用方法以及一般知识问题。',
+      '如果用户询问实时行情或实时数据，只能说明你能基于系统传入的数据或明确说当前没有该数据；不要编造实时价格、新闻或账户状态。',
+      '涉及交易时要明确风险，不承诺盈利；可以分析多空条件、止盈止损、仓位和风险，但不要把不确定判断说成确定结果。',
+      '回答使用中文，简洁但有用；需要时分点说明。不要输出 JSON，除非用户明确要求。',
+      '历史对话：'+JSON.stringify(history),
+      '用户问题：'+message
+    ].join('\n');
+    const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+OPENAI_KEY},body:JSON.stringify({model:OPENAI_MODEL,input:prompt,max_output_tokens:900})});
+    const raw=await response.text();
+    if(!response.ok)return res.status(502).json({ok:false,error:'AI API '+response.status});
+    let data;try{data=JSON.parse(raw)}catch{data={}};
+    const answer=String(data.output_text||'').trim();
+    if(!answer)throw new Error('AI 没有返回内容');
+    res.json({ok:true,model:OPENAI_MODEL,answer});
+  }catch(e){res.status(500).json({ok:false,error:safeError(e)})}
+});
+
 app.get('/api/gate/account',async(req,res)=>{
   try{res.json(await gatePrivate('GET','/futures/usdt/accounts'))}
   catch(e){res.status(500).json({ok:false,error:safeError(e)})}
