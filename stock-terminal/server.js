@@ -33,6 +33,7 @@ const futures=new Map();
 const futuresContracts=new Map();
 let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
 let refreshTimer=null;
+let marketPublishTimer=null;
 const marketCache=new Map();
 let liveTradeLock=false;
 function scheduleRefresh(){
@@ -280,16 +281,25 @@ function buildMarket(symbol){
     decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
     dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),updatedAt:Date.now()};
 }
-function publishMarketCache(){
-  state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
-  state.updatedAt=Date.now();
+function publishMarketCache(immediate=false){
+  if(immediate){
+    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
+    state.updatedAt=Date.now();
+    return;
+  }
+  if(marketPublishTimer)return;
+  marketPublishTimer=setTimeout(()=>{
+    marketPublishTimer=null;
+    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
+    state.updatedAt=Date.now();
+  },100);
 }
 function rebuild(){
   marketCache.clear();
   for(const symbol of futuresContracts.keys())if(usdtPair(symbol)){
     const r=buildMarket(symbol); marketCache.set(symbol,r);
   }
-  publishMarketCache();
+  publishMarketCache(true);
 }
 function updateOneMarket(symbol){
   if(!usdtPair(symbol)||!futuresContracts.has(symbol))return null;
