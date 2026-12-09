@@ -9,6 +9,7 @@ const SLIPPAGE=0.0006;
 const OPEN_NET=0.0015;
 const MAX_MARKETS=1200;
 const DISPLAY_MARKETS=100;
+const FUNDING_PRIORITY_WINDOW_SEC=900;
 
 const state={
   totalCapital:100,
@@ -288,9 +289,17 @@ function buildMarket(symbol){
     decision:!spotReady&&!futuresReady?'等待双边行情':!spotReady?'等待现货行情':!futuresReady?'等待合约行情':(fundingSoon&&net>=OPEN_NET?'资金费率临近·高价值套利':net>=OPEN_NET?'高价值套利':fundingSoon&&net>=0.001?'资金费率临近·重点观察':'等待资金费率临近'),
     dataComplete:Boolean(spotReady&&futuresReady),spotReady,futuresReady,updatedAt:Date.now()};
 }
+function fundingPriority(a){
+  const sec=Number(a?.fundingSeconds);
+  if(sec<=30)return 1000000;
+  if(sec<=120)return 900000;
+  if(sec<=300)return 800000;
+  if(sec<=FUNDING_PRIORITY_WINDOW_SEC)return 700000;
+  return 0;
+}
 function publishMarketCache(immediate=false){
   if(immediate){
-    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
+    state.market=[...marketCache.values()].sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
     state.updatedAt=Date.now();
     return;
   }
@@ -341,7 +350,7 @@ async function trade(){
     const r=marketCache.get(state.position.symbol); if(r)await tradeSymbol(r); return;
   }
   if(state.liveTrading&&!state.liveBusy){
-    const candidates=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete&&x.fundingSoon);
+    const candidates=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete&&x.fundingSoon).sort((a,b)=>fundingPriority(b)-fundingPriority(a)||b.valueScore-a.valueScore||b.net-a.net);
     const r=(candidates.length?candidates:[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete))
       .sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net)[0];
     if(r)await tradeSymbol(r);
