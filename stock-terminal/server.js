@@ -35,7 +35,7 @@ let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
 let refreshTimer=null;
 function scheduleRefresh(){
   if(refreshTimer)return;
-  refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},500);
+  refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},0);
 }
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
@@ -372,7 +372,9 @@ function connectWS(force=false){
             wsUpdatedAt:Date.now()
           });
         }
-        scheduleRefresh();
+        rebuild();
+        trade();
+        state.wsLastUpdate=Date.now();
       }catch(e){ state.error='Gate实时数据解析异常'; }
     });
     ws.on('error',()=>{ if(generation===wsGeneration){ if(kind==='spot')spotOpen=false;else futuresOpen=false; sync(); }});
