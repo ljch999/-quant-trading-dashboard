@@ -8,6 +8,7 @@ const FEE=0.001;
 const SLIPPAGE=0.0006;
 const OPEN_NET=0.0015;
 const MAX_MARKETS=1200;
+const DISPLAY_MARKETS=100;
 
 const state={
   totalCapital:100,
@@ -283,7 +284,7 @@ function buildMarket(symbol){
 }
 function publishMarketCache(immediate=false){
   if(immediate){
-    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
+    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
     state.updatedAt=Date.now();
     return;
   }
@@ -292,7 +293,7 @@ function publishMarketCache(immediate=false){
     marketPublishTimer=null;
     state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
     state.updatedAt=Date.now();
-  },100);
+  },250);
 }
 function rebuild(){
   marketCache.clear();
