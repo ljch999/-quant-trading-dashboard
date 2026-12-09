@@ -48,7 +48,7 @@ function gatePrivate(method,path,query='',body=''){
   const ts=Math.floor(Date.now()/1000).toString();
   const payload=String(body||'');
   const bodyHash=crypto.createHash('sha512').update(payload,'utf8').digest('hex');
-  const signString=[method.toUpperCase(),path,query,bodyHash,ts].join('\n');
+  // Gate v4 signs the full API request path, including /api/v4.\n  const requestPath='/api/v4'+path;\n  const signString=[method.toUpperCase(),requestPath,query,bodyHash,ts].join('\n');
   const sign=crypto.createHmac('sha512',secret).update(signString,'utf8').digest('hex');
   return {KEY:key,Timestamp:ts,SIGN:sign};
 }
