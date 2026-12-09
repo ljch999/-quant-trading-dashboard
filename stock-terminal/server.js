@@ -23,6 +23,7 @@ const state={
 
 const spot=new Map();
 const futures=new Map();
+const futuresContracts=new Map();
 let spotWS=null,futuresWS=null,reconnectTimer=null;
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
@@ -48,7 +49,7 @@ async function gate(path){
 }
 
 function rebuild(){
-  const symbols=[...new Set([...spot.keys(),...futures.keys()])].filter(usdtPair);
+  const symbols=[...futuresContracts.keys()].filter(usdtPair);
   state.market=symbols.map(symbol=>{
     const s=spot.get(symbol)||{},f=futures.get(symbol)||{};
     const sp=n(s.last),fp=n(f.last);
@@ -62,12 +63,14 @@ function rebuild(){
       direction=a>=b?'现货买 / 合约空':'合约多 / 现货卖';
     }
     const volume=n(f.volume_24h_quote)||n(f.volume_24h)||n(s.quote_volume);
+    const contract=futuresContracts.get(symbol)||{};
     const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
     const next=n(f.funding_next_apply)||n(f.next_funding_time);
     return {
       symbol,spot:sp,futures:fp,spread:gross,net,direction,
       funding:n(f.funding_rate)||n(f.fundingRate),
       fundingNext:next>100000000000?Math.floor(next/1000):next,
+      contractStatus:contract.status||'trading',
       valueScore:value,
       decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
       updatedAt:Date.now()
@@ -117,7 +120,7 @@ function subscribe(ws,channel,pairs){
 
 let wsPairsKey='';
 function connectWS(force=false){
-  const pairs=state.market.map(x=>x.symbol);
+  const pairs=[...futuresContracts.keys()].filter(usdtPair);
   if(!pairs.length)return;
   const key=pairs.join(',');
   if(!force && key===wsPairsKey && spotWS && futuresWS && spotWS.readyState===1 && futuresWS.readyState===1) return;
@@ -162,9 +165,15 @@ function connectWS(force=false){
 async function scan(){
   try{
     state.scanCount++;
-    const [s,f]=await Promise.all([gate('/spot/tickers'),gate('/futures/usdt/tickers')]);
-    for(const x of s)if(x.currency_pair&&usdtPair(x.currency_pair))spot.set(x.currency_pair,x);
-    for(const x of f)if(x.contract&&usdtPair(x.contract))futures.set(x.contract,x);
+    const [contracts,s,f]=await Promise.all([
+      gate('/futures/usdt/contracts'),
+      gate('/spot/tickers'),
+      gate('/futures/usdt/tickers')
+    ]);
+    futuresContracts.clear();
+    for(const x of contracts||[])if(x.name&&usdtPair(x.name)&&(!x.in_delisting||x.in_delisting===false)&&x.status!=='delisted')futuresContracts.set(x.name,x);
+    for(const x of s||[])if(x.currency_pair&&usdtPair(x.currency_pair))spot.set(x.currency_pair,x);
+    for(const x of f||[])if(x.contract&&usdtPair(x.contract))futures.set(x.contract,x);
     rebuild();trade();connectWS();state.error=null;
   }catch(e){
     state.error=e.name==='AbortError'?'Gate行情超时':e.message;
