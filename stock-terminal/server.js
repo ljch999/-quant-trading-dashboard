@@ -136,6 +136,35 @@ async function gateFuturesClose(contract,size){
 function orderFilled(o){
   return o && (o.status==='closed' || o.status==='finished' || Number(o.left||0)===0);
 }
+function spotFilledAmount(o,fallback=0){
+  const v=n(o?.filled_amount);
+  return v>0?v:fallback;
+}
+function futuresFilledQty(o){
+  const size=Math.abs(n(o?.size)), left=Math.abs(n(o?.left));
+  return Math.max(0,size-left);
+}
+async function reconcileLiveFlat(){
+  const [positions,spotOrders,futOrders,spotAcc]=await Promise.all([
+    gatePrivateGet('/futures/usdt/positions','settle=usdt'),
+    gatePrivateGet('/spot/open_orders'),
+    gatePrivateGet('/futures/usdt/orders','settle=usdt&status=open'),
+    gatePrivateGet('/spot/accounts')
+  ]);
+  const openPos=(positions||[]).filter(x=>Math.abs(n(x.size))>0);
+  const openSpotOrders=(spotOrders||[]).filter(x=>Array.isArray(x.orders)?x.orders.length>0:true);
+  const openFutOrders=(futOrders||[]).filter(x=>x&&String(x.status||'open')==='open');
+  const nonUsdt=(spotAcc||[]).filter(x=>String(x.currency||'').toUpperCase()!=='USDT'&&n(x.available)>0.000001);
+  if(openPos.length||openSpotOrders.length||openFutOrders.length||nonUsdt.length){
+    const parts=[];
+    if(openPos.length)parts.push('合约持仓');
+    if(openSpotOrders.length)parts.push('现货挂单');
+    if(openFutOrders.length)parts.push('合约挂单');
+    if(nonUsdt.length)parts.push('非USDT现货资产');
+    throw Error('检测到未清理的账户暴露：'+parts.join('、')+'；为安全起见暂不启动实盘');
+  }
+  return true;
+}
 function contractQty(r,notional){
   const spec=futuresContracts.get(r.symbol)||{};
   const cs=n(spec.quanto_multiplier)||n(spec.contract_size)||1;
@@ -164,11 +193,25 @@ async function executeLiveOpen(r){
       spotOrder=await gateSpotOrder(r.symbol,'sell',spotAmount,r.spotBid);
     }
     if(!orderFilled(futOrder)||!orderFilled(spotOrder)) throw Error('双边没有完全成交，实盘自动停止');
-    state.position={symbol:r.symbol,direction:r.direction,notional,entrySpread:r.spread,entryNet:r.net,openedAt:Date.now(),live:true,spotOrderId:spotOrder.id,futuresOrderId:futOrder.id,contractQty:qty};
+    const actualSpotAmount=spotFilledAmount(spotOrder,spotAmount);
+    const actualFuturesQty=futuresFilledQty(futOrder)||qty;
+    state.position={symbol:r.symbol,direction:r.direction,notional,entrySpread:r.spread,entryNet:r.net,openedAt:Date.now(),live:true,spotOrderId:spotOrder.id,futuresOrderId:futOrder.id,contractQty:actualFuturesQty,spotAmount:actualSpotAmount};
     state.liveOrder={type:'open',spotOrderId:spotOrder.id,futuresOrderId:futOrder.id};
     return true;
   }catch(e){
-    state.liveError=String(e?.message||e).slice(0,180);
+    let rollbackError='';
+    try{
+      if(spotOrder && orderFilled(spotOrder)){
+        const filled=spotFilledAmount(spotOrder,spotAmount);
+        if(filled>0) await gateSpotOrder(r.symbol,'sell',filled,r.spotBid);
+      }
+      if(futOrder && orderFilled(futOrder)){
+        await gateFuturesClose(r.symbol,futuresFilledQty(futOrder)||qty);
+      }
+    }catch(re){
+      rollbackError=String(re?.message||re).slice(0,120);
+    }
+    state.liveError=(rollbackError?'开仓失败且自动回滚未完全确认：'+rollbackError:'开仓失败，已尝试自动回滚') ;
     state.liveTrading=false;
     throw e;
   }finally{state.liveBusy=false}
@@ -180,13 +223,13 @@ async function executeLiveClose(pos,r){
     if(pos.direction==='现货买 / 合约空'){
       const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
       if(!orderFilled(closeFut)) throw Error('合约平仓未确认');
-      const sellAmount=pos.notional/Math.max(r.spotBid,0.00000001);
+      const sellAmount=n(pos.spotAmount)||pos.notional/Math.max(r.spotBid,0.00000001);
       const closeSpot=await gateSpotOrder(pos.symbol,'sell',sellAmount,r.spotBid);
       if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
     }else{
       const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
       if(!orderFilled(closeFut)) throw Error('合约平仓未确认');
-      const buyAmount=pos.notional/Math.max(r.spotAsk,0.00000001);
+      const buyAmount=n(pos.spotAmount)||pos.notional/Math.max(r.spotAsk,0.00000001);
       const closeSpot=await gateSpotOrder(pos.symbol,'buy',buyAmount,r.spotAsk);
       if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
     }
@@ -242,7 +285,7 @@ function rebuild(){
       indexPrice:n(f.index_price)||n(f.indexPrice),
       contractStatus:contract.status||'trading',
       contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
-      valueScore:value,
+      valueScore:value*Math.max(0.1,Math.min(1,volume/1000000)),
       decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
       dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),
       updatedAt:Date.now()
@@ -487,8 +530,15 @@ http.createServer(async (req,res)=>{
   if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
   if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
   if(state.liveBusy||state.position){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
-  state.liveTrading=true;state.liveError=null;
-  return res.end(JSON.stringify({ok:true,message:'实盘已开启；只有满足套利条件且双边成交确认后才会下单'}))
+  try{
+    await reconcileLiveFlat();
+    state.liveTrading=true;state.liveError=null;
+    return res.end(JSON.stringify({ok:true,message:'实盘已开启；全币种扫描后优先选择机会价值最高的套利机会，成交异常会自动停止并尝试回滚'}))
+  }catch(e){
+    state.liveTrading=false;state.liveError=String(e?.message||e).slice(0,180);
+    res.writeHead(409,{'content-type':'application/json'});
+    return res.end(JSON.stringify({ok:false,error:state.liveError}))
+  }
 }
 if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
