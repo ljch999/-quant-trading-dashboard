@@ -1,1 +1,31 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>佳成 AI 助手</title><link rel="stylesheet" href="/style.css?v=20261209-ai2"></head><body><main class="app aiPage"><header><div><b>佳成 AI 助手</b><span>独立 AI 对话 · 可连续提问</span></div><div>🤖</div></header><section class="card aiIntro"><b>你好，我是佳成 AI 助手</b><p>可以问我量化策略、行情分析、代码、风险控制以及网站使用问题。</p></section><section id="chat" class="chat"></section><section class="aiComposer card"><textarea id="prompt" rows="2" placeholder="输入你的问题…"></textarea><div class="composerRow"><button id="clear" class="ghost">清空</button><button id="send">发送</button></div></section></main><nav class="bottom-nav"><a class="bottom-nav-item" href="/"><span>📊</span><b>交易</b></a><a class="bottom-nav-item active" href="/ai.html"><span>🤖</span><b>AI助手</b></a></nav><script src="/ai.js?v=20261209-ai2"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>佳成 AI</title>
+<link rel="stylesheet" href="/style.css?v=20261209-ai3">
+</head>
+<body class="aiBody">
+<main class="aiPage">
+  <header class="aiHeader">
+    <button class="aiIconBtn" id="newChat" aria-label="新建对话">＋</button>
+    <div class="aiTitle"><b>佳成 AI</b><span>AI 助手</span></div>
+    <button class="aiIconBtn" id="clear" aria-label="清空对话">⋯</button>
+  </header>
+  <section id="chat" class="chat"></section>
+  <section class="aiComposer">
+    <div class="composerBox">
+      <textarea id="prompt" rows="1" placeholder="给佳成 AI 发送消息…" autocomplete="off"></textarea>
+      <button id="send" class="sendBtn" aria-label="发送">↑</button>
+    </div>
+    <div class="composerHint">佳成 AI 可能会犯错，请核实重要信息。</div>
+  </section>
+</main>
+<nav class="bottom-nav">
+  <a class="bottom-nav-item" href="/"><span>📊</span><b>交易</b></a>
+  <a class="bottom-nav-item active" href="/ai.html"><span>🤖</span><b>AI助手</b></a>
+</nav>
+<script src="/ai.js?v=20261209-ai3"></script>
+</body>
+</html>
