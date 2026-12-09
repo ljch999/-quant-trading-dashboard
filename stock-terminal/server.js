@@ -1,6 +1,7 @@
 const http=require('http');
 const {URL}=require('url');
 const WebSocket=require('ws');
+const crypto=require('crypto');
 
 const PORT=process.env.PORT||10000;
 const FEE=0.001;
@@ -19,7 +20,8 @@ const state={
   scanCount:0,
   error:null,
   wsConnected:false,
-  wsLastUpdate:0
+  wsLastUpdate:0,
+  account:{connected:false,mode:'未配置',spotUSDT:0,futuresUSDT:0,totalUSDT:0,updatedAt:0,error:null}
 };
 
 const spot=new Map();
@@ -33,6 +35,38 @@ function scheduleRefresh(){
 }
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
+function gatePrivate(method,path,query='',body=''){
+  const key=process.env.GATE_API_KEY, secret=process.env.GATE_API_SECRET;
+  if(!key||!secret) throw Error('Gate API未配置');
+  const ts=Math.floor(Date.now()/1000).toString();
+  const bodyHash=crypto.createHash('sha512').update(body).digest('hex');
+  const signString=method+'\\n'+path+'\\n'+query+'\\n'+bodyHash+'\\n'+ts;
+  const sign=crypto.createHmac('sha512',secret).update(signString).digest('hex');
+  return {KEY:key,Timestamp:ts,SIGN:sign};
+}
+async function gatePrivateGet(path,query=''){
+  const headers=gatePrivate('GET',path,query,'');
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+  try{
+    const url='https://api.gateio.ws/api/v4'+path+(query?'?'+query:'');
+    const r=await fetch(url,{signal:c.signal,headers:{accept:'application/json',...headers}});
+    const body=await r.text();
+    if(!r.ok) throw Error('Gate私有接口 '+r.status+': '+body.slice(0,160));
+    return JSON.parse(body);
+  }finally{clearTimeout(t)}
+}
+async function refreshAccount(){
+  if(!process.env.GATE_API_KEY||!process.env.GATE_API_SECRET){state.account={...state.account,connected:false,mode:'未配置',error:'请在Render环境变量配置GATE_API_KEY/GATE_API_SECRET'};return}
+  try{
+    const [spotAcc,futAcc]=await Promise.all([gatePrivateGet('/spot/accounts'),gatePrivateGet('/futures/usdt/accounts')]);
+    const su=(spotAcc||[]).find(x=>String(x.currency).toUpperCase()==='USDT');
+    const spotUSDT=n(su?.available);
+    const futuresUSDT=n(futAcc?.available);
+    state.account={connected:true,mode:'只读连接',spotUSDT,futuresUSDT,totalUSDT:spotUSDT+futuresUSDT,updatedAt:Date.now(),error:null};
+    state.totalCapital=spotUSDT+futuresUSDT;
+    state.arbitrageCapital=futuresUSDT>0?futuresUSDT:spotUSDT;
+  }catch(e){state.account={...state.account,connected:false,mode:'连接失败',error:e.message,updatedAt:Date.now()};}
+}
 function usdtPair(s){
   return typeof s==='string' && /^[A-Z0-9]+_USDT$/.test(s) &&
     !/(3L|3S|5L|5S|UP|DOWN|BULL|BEAR)$/.test(s.split('_')[0]);
@@ -225,14 +259,14 @@ input{background:#081522;color:#fff;border:1px solid #29445f;border-radius:8px;p
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;border-bottom:1px solid #16283b;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:#8195aa;font-weight:500}
 .scroll{overflow:auto}.nav{position:fixed;bottom:0;left:0;right:0;height:68px;display:grid;grid-template-columns:repeat(4,1fr);background:#091625f5;border-top:1px solid #1c3048;z-index:10}.nav button{border:0;border-radius:0;background:transparent;color:#8195aa}.nav button.on{color:#fff;background:#11263d}.empty{height:60vh;display:flex;align-items:center;justify-content:center;color:#70859b}
 @media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}table{font-size:11px}}
-</style><body><header><b>Gate 智能套利中心</b><span class="muted">模拟盘 · Gate实时套利</span></header><main>
+</style><body><header><b>Gate 智能套利中心</b><span id="mode" class="muted">Gate账户连接中 · 实盘下单关闭</span></header><main>
 <section id="p1" class="page on"><div class="grid">
-<div class="box"><div class="muted">总账户</div><div id="total" class="big">100.00 USDT</div></div>
-<div class="box"><div class="muted">套利账户</div><div id="arb" class="big">100.00 USDT</div></div>
+<div class="box"><div class="muted">Gate总余额</div><div id="total" class="big">-- USDT</div></div>
+<div class="box"><div class="muted">合约可用</div><div id="arb" class="big">-- USDT</div></div>
 <div class="box"><div class="muted">累计盈亏</div><div id="pnl" class="big">+0.0000 USDT</div></div>
 <div class="box"><div class="muted">实时状态</div><div id="status" class="big">连接中</div></div></div>
 <div class="panel"><div class="title">交易 <span id="tradeState" class="muted">扫描中</span></div><div id="position" class="pad">正在寻找扣费后的高价值套利机会。</div></div>
-<div class="panel"><div class="title">资金账户</div><div class="pad"><input id="amount" type="number" value="100" min="1" step="1"> <button onclick="setArb()">设置套利账户</button> <button onclick="resetAll()">重置100 USDT</button> <span id="msg" class="muted"></span></div></div>
+<div class="panel"><div class="title">Gate真实账户</div><div class="pad">现货可用 <b id="spotBal">--</b> USDT　合约可用 <b id="futBal">--</b> USDT　<span id="acctMsg" class="muted">读取中…</span><br><span class="muted">当前版本只读取真实余额和行情，实盘下单保持关闭。</span></div></div>
 <div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
 </section>
 <section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>现货买一</th><th>现货卖一</th><th>合约买一</th><th>合约卖一</th><th>毛价差</th><th>扣费后</th><th>24H成交量</th><th>24H涨跌</th><th>资金费率</th><th>资金倒计时</th><th>状态</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
@@ -243,11 +277,11 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 let open=true,lastMarketSignature='',lastMarketRender=0;
 function go(n,b){document.querySelectorAll('.page').forEach(x=>x.classList.remove('on'));document.getElementById('p'+n).classList.add('on');document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on')}
 function toggle(){open=!open;document.getElementById('coins').style.display=open?'block':'none'}
-async function resetAll(){await fetch('/api/reset',{method:'POST'});refresh()}
-async function setArb(){const v=Number(document.getElementById('amount').value);if(v>0){await fetch('/api/arbitrage?value='+v,{method:'POST'});document.getElementById('msg').textContent='已设置 '+v+' USDT';refresh()}}
+async function resetAll(){refresh()}
+async function setArb(){document.getElementById('msg').textContent='实盘余额由Gate账户实时读取';refresh()}
 function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=Math.floor(d/1000),h=Math.floor(s/3600);let z=s%3600,m=Math.floor(z/60);z%=60;return(h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(z).padStart(2,'0')}
 async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
-total.textContent=s.totalCapital.toFixed(2)+' USDT';arb.textContent=s.arbitrageCapital.toFixed(2)+' USDT';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?'Gate账户已连接 · 实盘下单关闭':'Gate账户未连接 · 实盘下单关闭';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
@@ -269,4 +303,4 @@ http.createServer((req,res)=>{
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
-scan();setInterval(scan,20000);
+scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);
