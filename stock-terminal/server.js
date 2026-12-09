@@ -271,17 +271,21 @@ function buildMarket(symbol){
   const volume=n(f.volume_24h_quote)||n(f.volume_24h)||n(s.quote_volume);
   const contract=futuresContracts.get(symbol)||{};
   const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
-  const next=n(f.funding_next_apply)||n(f.next_funding_time);
+  const nextRaw=n(f.funding_next_apply)||n(f.next_funding_time);
+  const fundingNext=nextRaw>100000000000?Math.floor(nextRaw/1000):nextRaw;
+  const fundingSeconds=fundingNext>0?Math.max(0,fundingNext-Date.now()/1000):0;
+  const fundingUrgency=fundingSeconds>0?Math.max(0,1-Math.min(fundingSeconds,900)/900):0;
+  const fundingSoon=fundingSeconds>0&&fundingSeconds<=900;
   return {symbol,spot:sp,futures:fp,spotBid:bid,spotAsk:ask,futuresBid:fBid,futuresAsk:fAsk,
     spread:gross,net,direction,funding:n(f.funding_rate)||n(f.fundingRate),
-    fundingNext:next>100000000000?Math.floor(next/1000):next,volume24h:volume,
+    fundingNext,fundingSeconds,fundingUrgency,fundingSoon,volume24h:volume,
     spotVolume24h:n(s.quote_volume)||n(s.base_volume),futuresVolume24h:n(f.volume_24h_quote)||n(f.volume_24h),
     high24h:n(s.high_24h)||n(f.high_24h),low24h:n(s.low_24h)||n(f.low_24h),
     change24h:n(s.change_percentage)||n(f.change_percentage),markPrice:n(f.mark_price)||n(f.markPrice),
     indexPrice:n(f.index_price)||n(f.indexPrice),contractStatus:contract.status||'trading',
     contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
-    valueScore:value*Math.max(0.1,Math.min(1,volume/1000000)),
-    decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(spotReady&&futuresReady?'机会不足':(!spotReady&&!futuresReady?'等待双边行情':(!spotReady?'等待现货行情':'等待合约行情'))),
+    valueScore:value*Math.max(0.1,Math.min(1,volume/1000000))*(1+3*fundingUrgency),
+    decision:!spotReady&&!futuresReady?'等待双边行情':!spotReady?'等待现货行情':!futuresReady?'等待合约行情':(fundingSoon&&net>=OPEN_NET?'资金费率临近·高价值套利':net>=OPEN_NET?'高价值套利':fundingSoon&&net>=0.001?'资金费率临近·重点观察':'等待资金费率临近'),
     dataComplete:Boolean(spotReady&&futuresReady),spotReady,futuresReady,updatedAt:Date.now()};
 }
 function publishMarketCache(immediate=false){
@@ -337,7 +341,9 @@ async function trade(){
     const r=marketCache.get(state.position.symbol); if(r)await tradeSymbol(r); return;
   }
   if(state.liveTrading&&!state.liveBusy){
-    const r=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net)[0];
+    const candidates=[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete&&x.fundingSoon);
+    const r=(candidates.length?candidates:[...marketCache.values()].filter(x=>x.net>=OPEN_NET&&x.dataComplete))
+      .sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net)[0];
     if(r)await tradeSymbol(r);
   }
 }
