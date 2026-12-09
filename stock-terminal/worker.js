@@ -31,7 +31,26 @@ const bullReversal=close>prev&&close>=z.l;
 const bearReversal=close<prev&&close<=z.h;
 const rangeL=nearLow&&bullReversal&&z.rsi<55?58+clamp((z.low-close+atr*.45)/Math.max(atr,.0000001)*8,0,10)+clamp((52-z.rsi)*.7,0,10)+(z.volume?3:0):0;
 const rangeS=nearHigh&&bearReversal&&z.rsi>45?58+clamp((close-z.high+atr*.45)/Math.max(atr,.0000001)*8,0,10)+clamp((z.rsi-48)*.7,0,10)+(z.volume?3:0):0;
-  for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS],["LONG","震荡区间",rangeL],["SHORT","震荡区间",rangeS]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
+
+// 急拉/急跌专用：把“继续加速”和“冲高/砸盘后的反转”分开判断，避免看到一根大K就盲目反向。
+// 快速行情要求 ATR + 成交量确认；反转还要出现连续推动后的反向收盘和重新跌回/收回关键位置。
+const prev2=x.at(-3)?.c||prev;
+const move1=(close-prev)/Math.max(p,1);
+const move2=(prev-prev2)/Math.max(p,1);
+const atrPctNow=atr/Math.max(p,1);
+const fastUp=move1>=Math.max(.0035,atrPctNow*.75)&&z.volume;
+const fastDn=move1<=-Math.max(.0035,atrPctNow*.75)&&z.volume;
+const impulseUp=move2>0&&move1>0&&(close-prev2)/Math.max(p,1)>=Math.max(.0055,atrPctNow*1.15)&&z.volume;
+const impulseDn=move2<0&&move1<0&&(prev2-close)/Math.max(p,1)>=Math.max(.0055,atrPctNow*1.15)&&z.volume;
+const upperReject=close<prev&&((z.high-close)/Math.max(atr,.0000001))>=.18;
+const lowerReject=close>prev&&((close-z.low)/Math.max(atr,.0000001))>=.18;
+const reclaimLow=close>prev&&close>=z.low;
+const reclaimHigh=close<prev&&close<=z.high;
+const fastLong=fastUp&&z.rsi>=52?72+clamp((move1/Math.max(atrPctNow,.000001))*5,0,10)+clamp((z.rsi-52)*.45,0,8)+(z.volume?4:0):0;
+const fastShort=fastDn&&z.rsi<=48?72+clamp((Math.abs(move1)/Math.max(atrPctNow,.000001))*5,0,10)+clamp((48-z.rsi)*.45,0,8)+(z.volume?4:0):0;
+const spikeReverseLong=impulseDn&&reclaimLow&&lowerReject&&z.rsi<48?76+clamp((Math.abs(move1)/Math.max(atrPctNow,.000001))*4,0,9)+clamp((45-z.rsi)*.35,0,7)+(z.volume?4:0):0;
+const spikeReverseShort=impulseUp&&reclaimHigh&&upperReject&&z.rsi>52?76+clamp((move1/Math.max(atrPctNow,.000001))*4,0,9)+clamp((z.rsi-55)*.35,0,7)+(z.volume?4:0):0;
+  for(const q of [["LONG","趋势跟随",tl],["SHORT","趋势跟随",ts],["LONG","突破",bl],["SHORT","突破",bs],["LONG","回踩再启动",rl],["SHORT","回踩再启动",rs],["LONG","动量",ml],["SHORT","动量",ms],["LONG","均值回归",meanL],["SHORT","均值回归",meanS],["LONG","震荡区间",rangeL],["SHORT","震荡区间",rangeS],["LONG","快速拉升",fastLong],["SHORT","快速下杀",fastShort],["LONG","急跌反转",spikeReverseLong],["SHORT","急拉反转",spikeReverseShort]])if(q[2]>0)candidates.push({side:q[0],strategy:q[1],base:clamp(q[2],0,99),tf,atr,high,low,rsi,trend,mom,vol,ema20:e20,ema50:e50,volumeRatio:z.volumeRatio});
  }
  const h=info["1h"];
  let hLive=null,hBias="FLAT",hLongScore=50,hShortScore=50;
@@ -118,7 +137,7 @@ async function tick(){
  let c=c5.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),b=c15.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),m=c30.map(P).filter(Boolean).sort((a,b)=>a.t-b.t),h=c1h.map(P).filter(Boolean).sort((a,b)=>a.t-b.t);if(b.length<40||c.length<35||m.length<30||h.length<30){s.analysis=[{name:"实时行情",score:null,detail:"正在等待足够的短线K线数据"},{name:"数据进度",score:null,detail:"1h "+h.length+" · 5m "+c.length+" · 15m "+b.length+" · 30m "+m.length},{name:"连接状态",score:null,detail:"单周期请求超时不会再卡死，系统会继续重试"}];s.decision="WAIT";s.decisionText="正在收集多周期行情数据";await save();return}
  let q=decide({"1h":h,"5m":c,"15m":b,"30m":m},price);// 已取消账户级风险保护暂停。保留每个仓位自己的止损、止盈、保本和移动止损。
 // 强反转确认：新方向评分足够高且来自趋势跟随/突破，普通回调不直接反手。
-q.reverseConfirmed=q.side!=="WAIT"&&q.score>=72&&((q.text||"").includes("趋势跟随")||(q.text||"").includes("突破"));
+q.reverseConfirmed=q.side!=="WAIT"&&q.score>=72&&((q.text||"").includes("趋势跟随")||(q.text||"").includes("突破")||(q.text||"").includes("急拉反转")||(q.text||"").includes("急跌反转"));
 s.decision=q.side;s.score=Number.isFinite(Number(q.score))?Number(q.score):null;s.longScore=Number.isFinite(Number(q.longScore))?Number(q.longScore):null;s.shortScore=Number.isFinite(Number(q.shortScore))?Number(q.shortScore):null;
 if(Date.now()-decisionLogAt>=5000){
   const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score<68?"评分低于开仓线":q.score>=92?"强信号可直接执行":q.score>=84&&s.pendingSide===q.side&&s.pendingCount>=1?"灵活确认可执行":(s.pendingSide===q.side?"等待确认":"首次确认"));
@@ -129,7 +148,7 @@ const active=s.positions.at(-1);
 if(q.side==="WAIT"&&s.pendingSide!=="WAIT"&&s.pendingCount>0){q.waitReason=(q.waitReason||"信号暂未完全确认")+" · "+(s.pendingSide==="SHORT"?"做空":"做多")+"确认中 "+s.pendingCount+"/2"}
 const positionCount=s.positions.length;
 const modeName="短线";
-const strategyName=(q.text||"").match(/趋势跟随|突破|回踩再启动|动量|均值回归/)?.[0]||q.evidence?.strategy||"自适应多策略";
+const strategyName=(q.text||"").match(/趋势跟随|突破|回踩再启动|动量|均值回归|震荡区间|快速拉升|快速下杀|急拉反转|急跌反转/)?.[0]||q.evidence?.strategy||"自适应多策略";
 if(active){
  const same=q.side===active.side;
  const activeMode="短线";
@@ -161,7 +180,7 @@ const liveDetails=[
  {type:"stage",name:"["+now+"] 结构判断",score:null,detail:"前20周期高低点 · 突破/跌破 · 假突破过滤"},
  {type:"stage",name:"["+now+"] 行情状态",score:null,detail:"当前环境："+(q.marketRegime||"mixed")+" · 自动在趋势/突破/震荡/高波动逻辑间切换"},
  {type:"stage",name:"["+now+"] 震荡交易价值",score:q.marketRegime==="range"?q.score:null,detail:q.marketRegime==="range"?(rangeValueOk?"可做T · 边缘位置 "+(rangeEdge*100).toFixed(0)+"% · 预计空间 "+(rangeGrossPct*100).toFixed(2)+"% · 成本阈值约 "+(rangeCostPct*100).toFixed(2)+"%":"不可做T · 避免中间追价/窄区间手续费损耗"):"非震荡环境 · 由趋势/突破策略接管"},
- {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"突破 · 回踩再启动 · 动量 · 趋势跟随 · 均值回归 · 震荡区间同时竞争"},
+ {type:"stage",name:"["+now+"] 策略竞争",score:null,detail:"突破 · 回踩再启动 · 动量 · 趋势跟随 · 均值回归 · 震荡区间 · 快速拉升/下杀 · 急拉/急跌反转同时竞争"},
  {type:"stage",name:"["+now+"] 周期选择",score:null,detail:"1h只做方向过滤 · 30m环境 · 15m确认 · 5m快进快出执行"},
  {type:"stage",name:"["+now+"] 多空比较",score:q.score,detail:"当前最优方向 "+(q.side==="LONG"?"做多":q.side==="SHORT"?"做空":"等待")+" · 综合评分 "+q.score},
  {type:"stage",name:"["+now+"] 当前决策",score:q.score,detail:s.decisionText},
