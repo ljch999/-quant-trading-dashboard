@@ -140,7 +140,7 @@ async function placeFundingArb(o){
     currency_pair:o.pair,type:"market",account:"spot",side:"buy",amount:qty.toString()
   }});
   const contract=o.pair;
-  const size=Math.max(1,Math.floor(notional/Math.max(1,n(o.futBid)));
+  const size=Math.max(1,Math.floor(notional/Math.max(1,n(o.futBid))));
   const fut=await gate("POST","/futures/usdt/orders",{auth:true,body:{
     contract,size:-size,price:"0",tif:"ioc",text:"t-arb-"+Date.now()
   }});
