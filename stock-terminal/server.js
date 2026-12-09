@@ -16,6 +16,8 @@ const state={
   arbitrageCapital:100,
   realizedPnl:0,
   position:null,
+  positions:[],
+  reservedCapital:0,
   trades:[],
   market:[],
   updatedAt:0,
@@ -41,6 +43,9 @@ let refreshTimer=null;
 let marketPublishTimer=null;
 const marketCache=new Map();
 let liveTradeLock=false;
+const liveSymbolLocks=new Set();
+const MAX_LIVE_CONCURRENCY=5;
+let liveActiveCount=0;
 function scheduleRefresh(){
   if(refreshTimer)return;
   refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},0);
@@ -109,7 +114,7 @@ function usdtPair(s){
 }
 function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
 function liveTradingAllowed(){
-  return state.liveTrading && state.account.connected && !state.liveBusy && gateCredential('GATE_API_KEY') && gateCredential('GATE_API_SECRET');
+  return state.liveTrading && state.account.connected && liveActiveCount<MAX_LIVE_CONCURRENCY && gateCredential('GATE_API_KEY') && gateCredential('GATE_API_SECRET');
 }
 async function gatePrivateRequest(method,path,query='',bodyObj=null){
   const body=bodyObj?JSON.stringify(bodyObj):'';
@@ -181,14 +186,17 @@ function contractQty(r,notional){
   const q=Math.floor(raw/min)*min;
   return Math.max(min,q);
 }
-async function executeLiveOpen(r){
+async function executeLiveOpen(r,requestedNotional=0){
   if(!liveTradingAllowed()) return false;
-  const notional=Math.min(state.account.spotUSDT,state.account.futuresUSDT);
-  if(notional<5) throw Error('可用双边余额不足，至少需要5 USDT');
+  const available=Math.min(state.account.spotUSDT,state.account.futuresUSDT)-state.reservedCapital;
+  const notional=Math.min(requestedNotional>0?requestedNotional:available,available);
+  if(notional<5) return false;
   const spotAmount=notional/Math.max(r.spotAsk,0.00000001);
   const qty=contractQty(r,notional);
-  if(!qty) throw Error('合约数量不足');
-  state.liveBusy=true; state.liveError=null;
+  if(!qty) return false;
+  if(liveSymbolLocks.has(r.symbol)) return false;
+  liveSymbolLocks.add(r.symbol); liveActiveCount++; state.liveBusy=true; state.liveError=null; state.reservedCapital+=notional;
+  console.log('LIVE_ORDER_ATTEMPT '+r.symbol+' notional='+notional.toFixed(4)+' net='+r.net.toFixed(6));
   let spotOrder=null,futOrder=null;
   try{
     if(r.direction==='现货买 / 合约空'){
@@ -203,8 +211,11 @@ async function executeLiveOpen(r){
     if(!orderFilled(futOrder)||!orderFilled(spotOrder)) throw Error('双边没有完全成交，实盘自动停止');
     const actualSpotAmount=spotFilledAmount(spotOrder,spotAmount);
     const actualFuturesQty=futuresFilledQty(futOrder)||qty;
-    state.position={symbol:r.symbol,direction:r.direction,notional,entrySpread:r.spread,entryNet:r.net,openedAt:Date.now(),live:true,spotOrderId:spotOrder.id,futuresOrderId:futOrder.id,contractQty:actualFuturesQty,spotAmount:actualSpotAmount};
+    const pos={symbol:r.symbol,direction:r.direction,notional,entrySpread:r.spread,entryNet:r.net,openedAt:Date.now(),live:true,spotOrderId:spotOrder.id,futuresOrderId:futOrder.id,contractQty:actualFuturesQty,spotAmount:actualSpotAmount};
+    state.positions.push(pos); state.position=state.positions[0]||null;
+    console.log('LIVE_ORDER_SUCCESS '+r.symbol+' notional='+notional.toFixed(4)+' spot='+spotOrder.id+' futures='+futOrder.id);
     state.liveOrder={type:'open',spotOrderId:spotOrder.id,futuresOrderId:futOrder.id};
+    state.reservedCapital=Math.max(0,state.reservedCapital-notional);
     return true;
   }catch(e){
     let rollbackError='';
@@ -219,14 +230,15 @@ async function executeLiveOpen(r){
     }catch(re){
       rollbackError=String(re?.message||re).slice(0,120);
     }
+    state.reservedCapital=Math.max(0,state.reservedCapital-notional);
     state.liveError=(rollbackError?'开仓失败且自动回滚未完全确认：'+rollbackError:'开仓失败，已尝试自动回滚') ;
-    state.liveTrading=false;
+    console.log('LIVE_ORDER_FAILED '+r.symbol+' '+state.liveError);
     throw e;
-  }finally{state.liveBusy=false}
+  }finally{liveActiveCount=Math.max(0,liveActiveCount-1);state.liveBusy=liveActiveCount>0;liveSymbolLocks.delete(r.symbol)}
 }
 async function executeLiveClose(pos,r){
-  if(!pos?.live) return;
-  state.liveBusy=true;
+  if(!pos?.live || liveSymbolLocks.has(pos.symbol)) return;
+  liveSymbolLocks.add(pos.symbol); liveActiveCount++; state.liveBusy=true;
   try{
     if(pos.direction==='现货买 / 合约空'){
       const closeFut=await gateFuturesClose(pos.symbol,pos.contractQty);
@@ -241,7 +253,7 @@ async function executeLiveClose(pos,r){
       const closeSpot=await gateSpotOrder(pos.symbol,'buy',buyAmount,r.spotAsk);
       if(!orderFilled(closeSpot)) throw Error('现货平仓未确认');
     }
-  }finally{state.liveBusy=false}
+  }finally{liveActiveCount=Math.max(0,liveActiveCount-1);state.liveBusy=liveActiveCount>0;liveSymbolLocks.delete(pos.symbol)}
 }
 
 async function gate(path){
@@ -346,45 +358,44 @@ function updateOneMarket(symbol){
   publishMarketCache();
   return r;
 }
-async function tradeSymbol(r){
-  if(!r||!r.dataComplete||liveTradeLock)return;
-  if(state.position){
-    if(state.position.symbol!==r.symbol)return;
-    const pnl=state.position.notional*(state.position.entrySpread-r.spread);
-    if(r.net<=0.0002||pnl>=state.position.notional*0.0008){
-      if(!state.position.live)return;
-      liveTradeLock=true; state.liveBusy=true;
+async function tradeSymbol(r,requestedNotional=0){
+  if(!r||!r.dataComplete)return;
+  const pos=state.positions.find(x=>x.symbol===r.symbol);
+  if(pos){
+    const pnl=pos.notional*(pos.entrySpread-r.spread);
+    if((r.net<=0.0002||pnl>=pos.notional*0.0008)&&pos.live){
       try{
-        await executeLiveClose(state.position,r);
+        await executeLiveClose(pos,r);
         state.arbitrageCapital+=pnl; state.totalCapital+=pnl; state.realizedPnl+=pnl;
-        state.trades.unshift({time:Date.now(),symbol:r.symbol,direction:state.position.direction,notional:state.position.notional,entryNet:state.position.entryNet,exitNet:r.net,pnl});
-        state.trades=state.trades.slice(0,30); state.position=null;
-      }catch(e){state.liveError=String(e?.message||e).slice(0,180);state.liveTrading=false}
-      finally{state.liveBusy=false;liveTradeLock=false}
+        state.trades.unshift({time:Date.now(),symbol:r.symbol,direction:pos.direction,notional:pos.notional,entryNet:pos.entryNet,exitNet:r.net,pnl});
+        state.trades=state.trades.slice(0,30); state.positions=state.positions.filter(x=>x.symbol!==r.symbol); state.position=state.positions[0]||null;
+      }catch(e){state.liveError=String(e?.message||e).slice(0,180)}
     }
     return;
   }
-  if(state.liveTrading&&!state.liveBusy&&r.net>0){
-    liveTradeLock=true; state.liveBusy=true;
-    try{await executeLiveOpen(r)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
-    finally{state.liveBusy=false;liveTradeLock=false}
+  if(state.liveTrading&&r.net>0&&!liveSymbolLocks.has(r.symbol)){
+    try{await executeLiveOpen(r,requestedNotional)}catch(e){state.liveError=String(e?.message||e).slice(0,180)}
   }
 }
 async function trade(){
-  if(state.position){
-    const r=marketCache.get(state.position.symbol);
-    if(r)await tradeSymbol(r);
-    return;
-  }
-  if(!state.liveTrading||state.liveBusy||liveTradeLock)return;
-  // 全量市场始终参与排序；资金费率越接近，越优先进入策略分析队列。
-  // 只有分析完成且满足净价差阈值的市场才允许触发实盘开仓。
+  if(!state.liveTrading)return;
   const ranked=rankedMarkets();
-  for(const r of ranked){
-    if(!r.dataComplete)continue;
-    if(r.net<=0)continue;
-    await tradeSymbol(r);
-    break;
+  // 先及时处理所有已有持仓的退出条件。
+  for(const pos of [...state.positions]){const r=marketCache.get(pos.symbol);if(r)void tradeSymbol(r)}
+  if(liveActiveCount>=MAX_LIVE_CONCURRENCY)return;
+  const candidates=ranked.filter(r=>r.dataComplete&&r.net>0&&!state.positions.some(p=>p.symbol===r.symbol)&&!liveSymbolLocks.has(r.symbol));
+  if(!candidates.length)return;
+  const available=Math.min(state.account.spotUSDT,state.account.futuresUSDT)-state.reservedCapital;
+  if(available<5)return;
+  // 资金有重叠时，先给机会价值高的；但不等待单一机会，其他盈利机会继续排队。
+  const slots=Math.max(1,MAX_LIVE_CONCURRENCY-liveActiveCount);
+  const selected=candidates.slice(0,slots);
+  const weights=selected.map(r=>Math.max(0.000001,r.valueScore||r.net));
+  const totalWeight=weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<selected.length;i++){
+    const share=available*weights[i]/totalWeight;
+    if(share<5)continue;
+    void tradeSymbol(selected[i],share);
   }
 }
 function onMarketUpdate(symbol){
@@ -545,8 +556,8 @@ function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=M
 async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
 total.textContent=(s.account.connected?s.account.totalUSDT:s.totalCapital).toFixed(2)+' USDT';arb.textContent=(s.account.connected?s.account.futuresUSDT:s.arbitrageCapital).toFixed(2)+' USDT';spotBal.textContent=s.account.connected?s.account.spotUSDT.toFixed(2):'--';futBal.textContent=s.account.connected?s.account.futuresUSDT.toFixed(2):'--';savedTotal.textContent=s.account.connected?s.account.totalUSDT.toFixed(2):'--';savedAccount.style.display=s.account.connected?'block':'none';gateForm.style.display=s.account.connected?'none':'block';savedBadge.textContent=s.account.connected?'已保存连接':'未连接';acctMsg.textContent=s.account.connected?'Gate API只读连接正常':(s.account.error||'Gate API未连接');mode.textContent=s.account.connected?(s.liveTrading?'Gate账户已连接 · 实盘运行中':'Gate账户已连接 · 实盘下单关闭'):'Gate账户未连接 · 实盘下单关闭';
 liveBtn.textContent=s.liveTrading?'关闭实盘':'开启实盘';
-liveMsg.textContent=s.liveError|| (s.liveTrading?'实盘已开启，满足条件才会下单':'默认关闭，不会自动使用真实资金');pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
-position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
+liveMsg.textContent=s.liveError|| (s.liveTrading?'实盘已开启，满足条件才会下单':'默认关闭，不会自动使用真实资金');pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=(s.positions&&s.positions.length)?('套利持仓 '+s.positions.length+' 个'):(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
+position.innerHTML=(s.positions&&s.positions.length)?s.positions.map(p=>'<div><b>'+p.symbol+'</b> · '+p.direction+' · '+p.notional.toFixed(2)+' USDT · 入场净价差 '+(p.entryNet*100).toFixed(3)+'%</div>').join(''):'正在自动寻找盈利套利机会。';
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
   lastMarketSignature=marketSignature; lastMarketRender=Date.now();
@@ -606,7 +617,7 @@ http.createServer(async (req,res)=>{
  if(u.pathname==='/api/live/toggle'&&req.method==='POST'){
   if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
   if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
-  if(state.liveBusy||state.position){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
+  if(state.liveBusy||state.positions.length){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
   const minCapital=5;
   const spotAvailable=n(state.account.spotUSDT), futuresAvailable=n(state.account.futuresUSDT);
   if(Math.min(spotAvailable,futuresAvailable)<minCapital){
@@ -618,8 +629,8 @@ http.createServer(async (req,res)=>{
   return res.end(JSON.stringify({ok:true,message:'实盘已开启；资金满足即可开始，安全清理检查放到下单与成交过程中处理。'}))
 }
 if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
- if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.trades=[];return res.end(JSON.stringify({ok:true}))}
- if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
+ if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.positions=[];state.reservedCapital=0;state.trades=[];return res.end(JSON.stringify({ok:true}))}
+ if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;state.positions=[];state.reservedCapital=0;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
