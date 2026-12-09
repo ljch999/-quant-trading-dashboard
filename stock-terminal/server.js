@@ -221,7 +221,7 @@ markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></t
 scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
 trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
 }catch(e){}}
-refresh();setInterval(refresh,500);setInterval(()=>{document.querySelectorAll('#markets tr').forEach(()=>{})},500);
+refresh();setInterval(refresh,1500);setInterval(()=>{document.querySelectorAll('#markets tr').forEach(()=>{})},500);
 </script></body></html>`;
 
 http.createServer((req,res)=>{
@@ -233,4 +233,4 @@ http.createServer((req,res)=>{
  res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
 }).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
 
-scan();setInterval(scan,3000);
+scan();setInterval(scan,10000);
