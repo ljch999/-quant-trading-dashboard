@@ -581,9 +581,11 @@ trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString(
 refresh();setInterval(refresh,2000);
 </script></body></html>`;
 
-http.createServer(async (req,res)=>{
+const server=http.createServer(async (req,res)=>{
  const u=new URL(req.url,'http://localhost');
- if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage'}))}
+ if(u.pathname==='/healthz'){res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','connection':'close'});return res.end(JSON.stringify({ok:true,service:'gate-arbitrage',time:Date.now()}))}
+ if(u.pathname==='/favicon.ico'){res.writeHead(204,{'cache-control':'no-store'});return res.end()}
+ if(u.pathname==='/robots.txt'){res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});return res.end('User-agent: *\nDisallow: /api/\n')}
  if(u.pathname==='/api/gate/connect'&&req.method==='POST'){
    let raw='';
    req.on('data',d=>{raw+=d});
@@ -630,6 +632,7 @@ http.createServer(async (req,res)=>{
   if(state.liveTrading){state.liveTrading=false;return res.end(JSON.stringify({ok:true,message:'实盘已关闭，不再开新仓'}))}
   if(!state.account.connected){res.writeHead(400,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'请先连接Gate账户'}))}
   if(state.liveBusy||state.positions.length){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:'当前有未完成交易，暂不能切换'}))}
+  try{await reconcileLiveFlat()}catch(e){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({ok:false,error:String(e?.message||e).slice(0,220)}))}
   const minCapital=5;
   const spotAvailable=n(state.account.spotUSDT), futuresAvailable=n(state.account.futuresUSDT);
   if(Math.min(spotAvailable,futuresAvailable)<minCapital){
@@ -643,7 +646,9 @@ http.createServer(async (req,res)=>{
 if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});return res.end(JSON.stringify(state))}
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.positions=[];state.reservedCapital=0;state.trades=[];return res.end(JSON.stringify({ok:true}))}
  if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;state.positions=[];state.reservedCapital=0;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
- res.writeHead(200,{'content-type':'text/html;charset=utf-8'});res.end(page);
-}).listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
+ res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(page)});res.end(page);
+});
+const server=http.createServer;
+
 
 scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);setInterval(()=>{ if(marketCache.size) publishMarketCache(true); },1000);
