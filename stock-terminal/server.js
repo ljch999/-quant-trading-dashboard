@@ -64,7 +64,7 @@ async function gatePrivateGet(path,query=''){
   }finally{clearTimeout(t)}
 }
 async function refreshAccount(){
-  if(!process.env.GATE_API_KEY||!process.env.GATE_API_SECRET){state.account={...state.account,connected:false,mode:'未配置',error:'请在Render环境变量配置GATE_API_KEY/GATE_API_SECRET'};console.log('Gate account auth: NOT_CONFIGURED');return}
+  if(!gateCredential('GATE_API_KEY')||!gateCredential('GATE_API_SECRET')){state.account={...state.account,connected:false,mode:'未配置',error:'请在网站填写Gate API Key和Secret'};console.log('Gate account auth: NOT_CONFIGURED');return}
   try{
     const [spotAcc,futAcc]=await Promise.all([gatePrivateGet('/spot/accounts'),gatePrivateGet('/futures/usdt/accounts')]);
     const su=(spotAcc||[]).find(x=>String(x.currency).toUpperCase()==='USDT');
