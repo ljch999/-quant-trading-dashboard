@@ -647,8 +647,10 @@ if(u.pathname==='/api/state'){res.writeHead(200,{'content-type':'application/jso
  if(u.pathname==='/api/reset'&&req.method==='POST'){state.totalCapital=100;state.arbitrageCapital=100;state.realizedPnl=0;state.position=null;state.positions=[];state.reservedCapital=0;state.trades=[];return res.end(JSON.stringify({ok:true}))}
  if(u.pathname==='/api/arbitrage'&&req.method==='POST'){const v=n(u.searchParams.get('value'));if(v>0){state.arbitrageCapital=v;state.position=null;state.positions=[];state.reservedCapital=0;return res.end(JSON.stringify({ok:true}))}res.writeHead(400);return res.end(JSON.stringify({ok:false}))}
  res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-length':Buffer.byteLength(page)});res.end(page);
-});
-const server=http.createServer;
-
-
-scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,10000);setInterval(()=>{ if(marketCache.size) publishMarketCache(true); },1000);
+ });
+server.keepAliveTimeout=65000;
+server.headersTimeout=66000;
+server.requestTimeout=15000;
+server.on('clientError',(err,socket)=>{try{socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')}catch{}});
+server.listen(PORT,'0.0.0.0',()=>console.log('Third Gate arbitrage site on '+PORT));
+scan();refreshAccount();setInterval(scan,20000);setInterval(refreshAccount,30000);setInterval(()=>{ if(marketCache.size) publishMarketCache(true); },1000);
