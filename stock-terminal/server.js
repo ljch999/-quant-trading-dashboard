@@ -5,7 +5,8 @@ const WebSocket=require('ws');
 const PORT=process.env.PORT||10000;
 const FEE=0.001;
 const SLIPPAGE=0.0006;
-const OPEN_NET=0.0015;\nconst MAX_MARKETS=1200;
+const OPEN_NET=0.0015;
+const MAX_MARKETS=1200;
 
 const state={
   totalCapital:100,
@@ -24,7 +25,12 @@ const state={
 const spot=new Map();
 const futures=new Map();
 const futuresContracts=new Map();
-let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;\nlet refreshTimer=null;\nfunction scheduleRefresh(){\n  if(refreshTimer)return;\n  refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},500);\n}
+let spotWS=null,futuresWS=null,reconnectTimer=null,wsGeneration=0;
+let refreshTimer=null;
+function scheduleRefresh(){
+  if(refreshTimer)return;
+  refreshTimer=setTimeout(()=>{refreshTimer=null;rebuild();trade();state.wsLastUpdate=Date.now();state.error=null},500);
+}
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function usdtPair(s){
