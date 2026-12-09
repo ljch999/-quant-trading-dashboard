@@ -10,7 +10,7 @@ const AT=(c,n=14)=>{if(c.length<n+1)return 0;let z=0;for(let i=c.length-n;i<c.le
 const add=(text,pnl=0)=>{s.orders.push({time:new Date().toLocaleTimeString("zh-CN"),text,pnl});s.orders=s.orders.slice(-50)};
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 function decide(frames,p){
- const info={},candidates=[],weights={"5m":1,"15m":1.2,"30m":1.05},shortTfs=["5m","15m","30m"];
+ const info={},candidates=[],weights={"5m":1,"15m":1.2,"30m":1.05},shortTfs=["5m","15m","30m"];\n let metaRegime="mixed",transitionMode=false,transitionConflict=false,volatilityExpansion=false,dir5=0,dir15=0;
  for(const tf of Object.keys(frames)){
   const x=frames[tf],C=x.map(z=>z.c),close=C.at(-1),prev=C.at(-2);if(!close||!prev||C.length<30)continue;
   const e20=E(C,20),e50=E(C,50),rsi=RS(C),atr=AT(x),avgV=x.slice(-20).reduce((v,z)=>v+(+z.v||0),0)/20,volNow=+x.at(-1).v||0;
@@ -69,7 +69,7 @@ const spikeReverseShort=impulseUp&&reclaimHigh&&upperReject&&z.rsi>52?76+clamp((
   }
  }
  const env=info["30m"],envAtrPct=env?env.atr/Math.max(p,1):0,envTrend=env?env.trend:0;
- const regime=env?(envAtrPct>=0.012&&envTrend<20?"volatile":envTrend>=16&&envAtrPct>=0.0025?"trend":envTrend<=8?"range":"mixed"):"mixed"; const micro5=info["5m"],micro15=info["15m"];const dir5=micro5?(micro5.bull?1:-1):0,dir15=micro15?(micro15.bull?1:-1):0;const transitionConflict=dir5&&dir15&&dir5!==dir15;const atr5Pct=micro5?micro5.atr/Math.max(p,1):0,atr15Pct=micro15?micro15.atr/Math.max(p,1):0;const volatilityExpansion=atr5Pct>Math.max(atr15Pct*1.18,.0025);const transitionMode=transitionConflict||volatilityExpansion||(micro5&&Math.abs(micro5.rsi-50)>=18&&micro15&&Math.abs(micro15.rsi-50)<10);const metaRegime=transitionMode?"transition":regime;
+ const regime=env?(envAtrPct>=0.012&&envTrend<20?"volatile":envTrend>=16&&envAtrPct>=0.0025?"trend":envTrend<=8?"range":"mixed"):"mixed"; const micro5=info["5m"],micro15=info["15m"];dir5=micro5?(micro5.bull?1:-1):0;dir15=micro15?(micro15.bull?1:-1):0;transitionConflict=!!(dir5&&dir15&&dir5!==dir15);const atr5Pct=micro5?micro5.atr/Math.max(p,1):0,atr15Pct=micro15?micro15.atr/Math.max(p,1):0;volatilityExpansion=atr5Pct>Math.max(atr15Pct*1.18,.0025);transitionMode=!!(transitionConflict||volatilityExpansion||(micro5&&Math.abs(micro5.rsi-50)>=18&&micro15&&Math.abs(micro15.rsi-50)<10));metaRegime=transitionMode?"transition":regime;
  const rangeEnv=env;
  const rangeAtr=rangeEnv?.atr||0;
  const rangeWidthNow=rangeEnv?Math.max(rangeEnv.high-rangeEnv.low,rangeAtr*2):0;
@@ -141,7 +141,7 @@ q.reverseConfirmed=q.side!=="WAIT"&&q.score>=72&&((q.text||"").includes("趋势�
 s.decision=q.side;s.score=Number.isFinite(Number(q.score))?Number(q.score):null;s.longScore=Number.isFinite(Number(q.longScore))?Number(q.longScore):null;s.shortScore=Number.isFinite(Number(q.shortScore))?Number(q.shortScore):null;
 if(Date.now()-decisionLogAt>=5000){
   const confirmLog=s.pendingSide===q.side?(s.pendingCount||0):0;
-  const logFloor=clamp(dynamicEntryFloor-(confirmLog>=10?6:confirmLog>=6?4.5:confirmLog>=3?2.5:0)-(q.hBias===q.side?1.5:0),56,dynamicEntryFloor);
+  const logBase=q.marketRegime==="trend"?63:q.marketRegime==="volatile"?68:q.marketRegime==="range"?64:65;const logVol=(q.at||0)/Math.max(s.lastPrice||1,1);const logAdj=logVol>.012?3:logVol>.008?2:logVol<.003?-1:0;const logDynamicFloor=clamp(logBase+logAdj,60,71);const logFloor=clamp(logDynamicFloor-(confirmLog>=10?6:confirmLog>=6?4.5:confirmLog>=3?2.5:0)-(q.hBias===q.side?1.5:0),56,logDynamicFloor);
   const reason=q.side==="WAIT"?(q.waitReason||"未形成有效开仓信号"):(q.score>=logFloor&&confirmLog>=3?"连续确认充分，动态放宽入场门槛":q.score>=92?"强信号可直接执行":q.score<dynamicEntryFloor?"评分低于开仓线":"等待确认");
   console.log("AI决策",q.side,"score",q.score,"多",q.longScore,"空",q.shortScore,"原因",reason,"确认",s.pendingSide,s.pendingCount,"enabled",s.enabled,"allocated",s.allocated.toFixed(2),"1h",q.hBias||"—");
   decisionLogAt=Date.now();
