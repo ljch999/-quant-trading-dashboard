@@ -36,7 +36,7 @@ function scheduleRefresh(){
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function gatePrivate(method,path,query='',body=''){
-  const key=process.env.GATE_API_KEY, secret=process.env.GATE_API_SECRET;
+  const key=String(process.env.GATE_API_KEY||'').trim(), secret=String(process.env.GATE_API_SECRET||'').trim();
   if(!key||!secret) throw Error('Gate API未配置');
   const ts=Math.floor(Date.now()/1000).toString();
   const bodyHash=crypto.createHash('sha512').update(body).digest('hex');
