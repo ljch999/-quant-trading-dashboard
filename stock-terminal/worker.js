@@ -75,7 +75,7 @@ const spikeReverseShort=impulseUp&&reclaimHigh&&upperReject&&z.rsi>52?76+clamp((
  const rangeWidthNow=rangeEnv?Math.max(rangeEnv.high-rangeEnv.low,rangeAtr*2):0;
  const rangePosNow=rangeWidthNow?clamp((p-(rangeEnv.high+rangeEnv.low)/2)/(rangeWidthNow/2),-1,1):0;
  const rangeEdge=Math.abs(rangePosNow);
- const rangeGrossPct=rangeEnv&&rangeWidthNow?p>rangeEnv.high?0:p<rangeEnv.low?0:(rangePosNow<0?(rangeEnv.high-p)/Math.max(p,1):(p-rangeEnv.low)/Math.max(p,1)):0;
+ const rangeGrossPct=rangeEnv&&rangeWidthNow?(rangePosNow<0?(rangeEnv.high-p)/Math.max(p,1):(p-rangeEnv.low)/Math.max(p,1)):0;
  const rangeCostPct=.0013;
  const rangeValueOk=regime==="range"&&rangeEdge>=.55&&rangeGrossPct>=Math.max(.0025,rangeCostPct*2.2)&&rangeAtr/Math.max(p,1)>=.0012;
  const rangeChurnBlocked=Date.now()<(s.rangePausedUntil||0);
@@ -114,7 +114,7 @@ const spikeReverseShort=impulseUp&&reclaimHigh&&upperReject&&z.rsi>52?76+clamp((
  const gap=best.score-modes[1].score;const entryFloor=regime==="trend"?63:regime==="volatile"?68:regime==="range"?64:65;const volPct=(best.best.atr||p*.003)/Math.max(p,1);const volAdj=volPct>.012?3:volPct>.008?2:volPct<.003?-1:0;const dynamicFloor=clamp(entryFloor+volAdj,60,71);const dynamicGap=best.score>=88?1.5:best.score>=80?2:2.5;if(best.score<dynamicFloor||gap<dynamicGap){const reason=best.score<dynamicFloor?best.side+"评分 "+best.score.toFixed(1)+" < "+dynamicFloor.toFixed(1)+" 动态开仓线":"多空分差 "+gap.toFixed(1)+" < "+dynamicGap.toFixed(1)+" 动态确认线";return{side:"WAIT",score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),at:best.best.atr,waitReason:reason,analysis};}
  const q=best.best;return{side:q.side,score:Number(best.score.toFixed(1)),longScore:Number(longScore.toFixed(1)),shortScore:Number(shortScore.toFixed(1)),hLongScore:Number(hLongScore.toFixed(1)),hShortScore:Number(hShortScore.toFixed(1)),hBias,at:q.atr,text:"短线快进快出："+q.tf+" · "+q.strategy+" · "+q.side+" · "+(regime==="range"?"震荡区间来回策略 · 支撑/压力/ATR反转确认":regime==="trend"?"趋势策略":"波动/突破策略")+" · 1h方向过滤 + 30m环境 + 15m确认 + 5m执行",analysis,evidence:q,regime:"short",marketRegime:regime};
 }
-function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",score:null,longScore:null,shortScore:null,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0}};
+function resetState(){return{enabled:false,balance:1000,allocated:0,equity:1000,realized:0,positions:[],orders:[],wins:0,losses:0,lossStreak:0,peak:1000,maxdd:0,decision:"WAIT",decisionText:"已重置，等待实时市场信号",score:null,longScore:null,shortScore:null,analysis:[],lastEntry:0,lastExit:0,lastExitSide:"",lastResetAt:Date.now(),pendingSide:"WAIT",pendingCount:0,pendingLastAt:0,pendingBestScore:0,rangeLastEntry:0,rangeLastExit:0,rangeLastSide:"",rangeFailStreak:0,rangePausedUntil:0}};
 async function save(){await r.set("jc:state",JSON.stringify({...s,updatedAt:Date.now()}))}
 const FEE=.0005,SLIP=.00015;
 function close(p,price,reason){let d=p.side==="LONG"?1:-1,fill=price*(1-d*SLIP),u=(fill-p.entry)*p.qty*d,fee=Math.abs(fill*p.qty)*FEE;const releasedMargin=p.margin||0;s.realized+=u-fee;s.balance+=releasedMargin+u-fee;s.allocated+=releasedMargin;s.equity=s.balance+s.allocated;s.wins+=u>=0?1:0;s.losses+=u<0?1:0;s.lossStreak=u<0?s.lossStreak+1:0;add(reason+" "+p.side+(fee>0?" · 手续费 "+fee.toFixed(2):""),u-fee);s.positions=s.positions.filter(x=>x.id!==p.id);s.lastExit=Date.now();s.lastExitSide=p.side;s.decision=p.side==="LONG"?"LONG":"SHORT";s.decisionText="AI决策：已平仓 · "+(p.side==="LONG"?"做多":"做空")+" · "+reason+" · 本次盈亏 "+(u-fee>=0?"+":"")+(u-fee).toFixed(2)+"U";} 
@@ -289,7 +289,7 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
  }
  const lastExitOrder=s.orders.at(-1)?.text||"";
  const currentVol=(q.at||price*.003)/Math.max(price,1);const exitWait=lastExitOrder.includes("止损")?clamp(26000*(currentVol/.004),18000,45000):lastExitOrder.includes("动量衰减")||lastExitOrder.includes("信号快速衰减")?clamp(14000*(currentVol/.004),9000,24000):clamp(9000*(currentVol/.004),6000,18000);
- const exitCooldown=Date.now()-(s.lastExit||0)<(s.lastExitSide?exitWait:0);
+ const reverseReentry=q.reverseConfirmed&&q.score>=82;const exitCooldown=!reverseReentry&&Date.now()-(s.lastExit||0)<(s.lastExitSide?exitWait:0);
  const pendingNow=Date.now(),pendingGrace=clamp(6500+(q.score>=86?4500:0)+(q.marketRegime==="trend"?2500:0),6500,13000);const regimeEntryFloor=q.marketRegime==="trend"?63:q.marketRegime==="volatile"?68:q.marketRegime==="range"?64:65;const volatilityPct=(q.at||price*.003)/Math.max(price,1);const volatilityAdj=volatilityPct>.012?3:volatilityPct>.008?2:volatilityPct<.003?-1:0;const dynamicEntryFloor=clamp(regimeEntryFloor+volatilityAdj,60,71);const scoreGapFloor=q.score>=90?1.25:q.score>=82?1.75:2.25;
  if(q.side!=="WAIT"&&q.score>=dynamicEntryFloor&&!exitCooldown){
   if(s.pendingSide===q.side){s.pendingCount=(s.pendingCount||0)+1;s.pendingBestScore=Math.max(s.pendingBestScore||0,q.score)}
@@ -299,8 +299,8 @@ s.analysis=[...liveDetails,...(q.analysis||[])].slice(0,30);
   /* 短暂 WAIT/轻微回撤保留确认，避免实时行情抖动反复从零开始。 */
  }else{s.pendingSide="WAIT";s.pendingCount=0;s.pendingLastAt=0;s.pendingBestScore=0}
  const entryStrength=q.side==="WAIT"?0:q.score>=90?3:q.score>=82?2:q.score>=dynamicEntryFloor?1:0;
- const adaptiveEntryReady=q.side!=="WAIT"&&entryStrength>0&&s.pendingSide===q.side&&(s.pendingCount>=1||entryStrength>=2);
- const entryCooldown=clamp(12000-(q.score>=90?5500:0)-(q.score>=82?3000:0)-(q.score>=72?1500:0)-(volatilityPct>.009?1800:0),3500,12000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady&&!(q.marketRegime==="range"&&((Date.now()<(s.rangePausedUntil||0))||Math.abs((q.evidence?.high||price)-(q.evidence?.low||price))/Math.max(price,1)<.0025))){
+ const fastOpportunity=["快速拉升","快速下杀","急拉反转","急跌反转","突破"].includes(q.evidence?.strategy||"");const opportunityBurst=q.side!=="WAIT"&&q.score>=88&&fastOpportunity;const adaptiveEntryReady=q.side!=="WAIT"&&entryStrength>0&&s.pendingSide===q.side&&(s.pendingCount>=1||entryStrength>=2||opportunityBurst);
+ const entryCooldown=clamp(10000-(q.score>=92?6500:0)-(q.score>=88?4200:0)-(q.score>=82?2600:0)-(q.score>=72?1200:0)-(volatilityPct>.009?1800:0),2800,10000);if(s.enabled&&q.side!=="WAIT"&&!exitCooldown&&Date.now()-s.lastEntry>entryCooldown&&s.allocated>0&&adaptiveEntryReady&&!(q.marketRegime==="range"&&((Date.now()<(s.rangePausedUntil||0))||Math.abs((q.evidence?.high||price)-(q.evidence?.low||price))/Math.max(price,1)<.0025))){
   const same=s.positions.filter(p=>p.side===q.side), existing=same.length;
   const oppositePositions=s.positions.filter(p=>p.side!==q.side);
   const oppositeRisk=oppositePositions.reduce((z,p)=>z+Math.abs((p.entry-p.sl)*p.qty),0);
