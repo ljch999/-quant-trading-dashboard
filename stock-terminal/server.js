@@ -260,8 +260,10 @@ function buildMarket(symbol){
   const sp=n(s.last),fp=n(f.last);
   const ask=n(s.lowest_ask)||sp,bid=n(s.highest_bid)||sp;
   const fAsk=n(f.lowest_ask)||fp,fBid=n(f.highest_bid)||fp;
+  const spotReady=Boolean(ask&&bid);
+  const futuresReady=Boolean(fAsk&&fBid);
   let gross=0,net=0,direction='等待双边行情';
-  if(ask&&fBid&&bid&&fAsk){
+  if(spotReady&&futuresReady){
     const a=(fBid-ask)/ask,b=(bid-fAsk)/fAsk;
     gross=Math.max(a,b); net=gross-2*FEE-SLIPPAGE;
     direction=a>=b?'现货买 / 合约空':'合约多 / 现货卖';
@@ -279,8 +281,8 @@ function buildMarket(symbol){
     indexPrice:n(f.index_price)||n(f.indexPrice),contractStatus:contract.status||'trading',
     contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
     valueScore:value*Math.max(0.1,Math.min(1,volume/1000000)),
-    decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
-    dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),updatedAt:Date.now()};
+    decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(spotReady&&futuresReady?'机会不足':(!spotReady&&!futuresReady?'等待双边行情':(!spotReady?'等待现货行情':'等待合约行情'))),
+    dataComplete:Boolean(spotReady&&futuresReady),spotReady,futuresReady,updatedAt:Date.now()};
 }
 function publishMarketCache(immediate=false){
   if(immediate){
@@ -291,7 +293,7 @@ function publishMarketCache(immediate=false){
   if(marketPublishTimer)return;
   marketPublishTimer=setTimeout(()=>{
     marketPublishTimer=null;
-    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
+    state.market=[...marketCache.values()].sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,DISPLAY_MARKETS);
     state.updatedAt=Date.now();
   },250);
 }
@@ -500,7 +502,7 @@ position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.dire
 const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
   lastMarketSignature=marketSignature; lastMarketRender=Date.now();
-  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+(x.spotBid?x.spotBid.toFixed(6):'--')+'</td><td>'+(x.spotAsk?x.spotAsk.toFixed(6):'--')+'</td><td>'+(x.futuresBid?x.futuresBid.toFixed(6):'--')+'</td><td>'+(x.futuresAsk?x.futuresAsk.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.volume24h||0)/1000000).toFixed(2)+'M</td><td>'+((x.change24h||0)).toFixed(2)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+(x.dataComplete?'完整':'等待数据')+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="15">暂无币种</td></tr>';
+  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+(x.spotBid?x.spotBid.toFixed(6):'--')+'</td><td>'+(x.spotAsk?x.spotAsk.toFixed(6):'--')+'</td><td>'+(x.futuresBid?x.futuresBid.toFixed(6):'--')+'</td><td>'+(x.futuresAsk?x.futuresAsk.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.volume24h||0)/1000000).toFixed(2)+'M</td><td>'+((x.change24h||0)).toFixed(2)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+(x.dataComplete?'完整':x.decision)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="15">暂无币种</td></tr>';
 }
 scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
 trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
