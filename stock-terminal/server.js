@@ -73,12 +73,24 @@ function rebuild(){
     const value=net>0?net*Math.log10(1+Math.max(0,volume)):0;
     const next=n(f.funding_next_apply)||n(f.next_funding_time);
     return {
-      symbol,spot:sp,futures:fp,spread:gross,net,direction,
+      symbol,spot:sp,futures:fp,
+      spotBid:bid,spotAsk:ask,futuresBid:fBid,futuresAsk:fAsk,
+      spread:gross,net,direction,
       funding:n(f.funding_rate)||n(f.fundingRate),
       fundingNext:next>100000000000?Math.floor(next/1000):next,
+      volume24h:volume,
+      spotVolume24h:n(s.quote_volume)||n(s.base_volume),
+      futuresVolume24h:n(f.volume_24h_quote)||n(f.volume_24h),
+      high24h:n(s.high_24h)||n(f.high_24h),
+      low24h:n(s.low_24h)||n(f.low_24h),
+      change24h:n(s.change_percentage)||n(f.change_percentage),
+      markPrice:n(f.mark_price)||n(f.markPrice),
+      indexPrice:n(f.index_price)||n(f.indexPrice),
       contractStatus:contract.status||'trading',
+      contractSize:n(contract.quanto_multiplier)||n(contract.contract_size)||n(contract.order_size_min),
       valueScore:value,
       decision:net>=OPEN_NET?'高价值套利':net>=0.001?'关注机会':(sp&&fp?'机会不足':'等待行情'),
+      dataComplete:Boolean(sp&&fp&&bid&&ask&&fBid&&fAsk),
       updatedAt:Date.now()
     };
   }).sort((a,b)=>b.valueScore-a.valueScore||b.net-a.net).slice(0,MAX_MARKETS);
@@ -223,7 +235,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 8px;b
 <div class="panel"><div class="title">资金账户</div><div class="pad"><input id="amount" type="number" value="100" min="1" step="1"> <button onclick="setArb()">设置套利账户</button> <button onclick="resetAll()">重置100 USDT</button> <span id="msg" class="muted"></span></div></div>
 <div class="panel"><div class="title">最近模拟成交</div><div class="scroll"><table><thead><tr><th>时间</th><th>交易对</th><th>方向</th><th>本金</th><th>入场</th><th>退出</th><th>盈亏</th></tr></thead><tbody id="trades"></tbody></table></div></div>
 </section>
-<section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>毛价差</th><th>扣费后</th><th>资金费率</th><th>资金倒计时</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
+<section id="p2" class="page"><div class="panel"><div class="title">币种 <button onclick="toggle()">折叠/展开</button></div><div id="coins" class="scroll"><table><thead><tr><th>交易对</th><th>现货</th><th>合约</th><th>现货买一</th><th>现货卖一</th><th>合约买一</th><th>合约卖一</th><th>毛价差</th><th>扣费后</th><th>24H成交量</th><th>24H涨跌</th><th>资金费率</th><th>资金倒计时</th><th>状态</th><th>AI决策</th></tr></thead><tbody id="markets"></tbody></table></div></div><div class="panel"><div class="pad muted" id="scan">正在获取 Gate 全币种行情…</div></div></section>
 <section id="p3" class="page"><div class="panel empty">第三页暂时空着</div></section>
 <section id="p4" class="page"><div class="panel empty">第四页暂时空着</div></section></main>
 <nav class="nav"><button class="on" onclick="go(1,this)">⇄<br>交易</button><button onclick="go(2,this)">◈<br>币种</button><button onclick="go(3,this)">＋<br>第三页</button><button onclick="go(4,this)">＋<br>第四页</button></nav>
@@ -237,10 +249,10 @@ function countdown(n){if(!n)return'--';const d=Math.max(0,n*1000-Date.now()),s=M
 async function refresh(){try{const s=await(await fetch('/api/state',{cache:'no-store'})).json();
 total.textContent=s.totalCapital.toFixed(2)+' USDT';arb.textContent=s.arbitrageCapital.toFixed(2)+' USDT';pnl.textContent=(s.realizedPnl>=0?'+':'')+s.realizedPnl.toFixed(4)+' USDT';pnl.className='big '+(s.realizedPnl>=0?'green':'red');status.textContent=s.position?'套利持仓':(s.wsConnected?'实时连接':'连接中');tradeState.textContent=s.wsConnected?'Gate WebSocket实时':'等待行情';
 position.innerHTML=s.position?'<b>'+s.position.symbol+'</b> · '+s.position.direction+' · '+s.position.notional.toFixed(2)+' USDT · 入场净价差 '+(s.position.entryNet*100).toFixed(3)+'%':'正在自动寻找高价值套利机会。';
-const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.net+':'+x.funding+':'+x.decision).join('|');
+const marketSignature=s.market.map(x=>x.symbol+':'+x.spot+':'+x.futures+':'+x.spotBid+':'+x.spotAsk+':'+x.futuresBid+':'+x.futuresAsk+':'+x.net+':'+x.funding+':'+x.volume24h+':'+x.change24h+':'+x.dataComplete).join('|');
 if(marketSignature!==lastMarketSignature && (Date.now()-lastMarketRender>900 || !lastMarketSignature)){
   lastMarketSignature=marketSignature; lastMarketRender=Date.now();
-  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="8">暂无币种</td></tr>';
+  markets.innerHTML=s.market.map((x,i)=>'<tr><td><b>#'+(i+1)+' '+x.symbol+'</b></td><td>'+(x.spot?x.spot.toFixed(6):'--')+'</td><td>'+(x.futures?x.futures.toFixed(6):'--')+'</td><td>'+(x.spotBid?x.spotBid.toFixed(6):'--')+'</td><td>'+(x.spotAsk?x.spotAsk.toFixed(6):'--')+'</td><td>'+(x.futuresBid?x.futuresBid.toFixed(6):'--')+'</td><td>'+(x.futuresAsk?x.futuresAsk.toFixed(6):'--')+'</td><td>'+((x.spread||0)*100).toFixed(3)+'%</td><td class="'+(x.net>=0?'green':'red')+'">'+((x.net||0)*100).toFixed(3)+'%</td><td>'+((x.volume24h||0)/1000000).toFixed(2)+'M</td><td>'+((x.change24h||0)).toFixed(2)+'%</td><td>'+((x.funding||0)*100).toFixed(4)+'%</td><td>'+countdown(x.fundingNext)+'</td><td>'+(x.dataComplete?'完整':'等待数据')+'</td><td>'+x.decision+'</td></tr>').join('')||'<tr><td colspan="15">暂无币种</td></tr>';
 }
 scan.textContent='已扫描 '+s.scanCount+' 次 · '+s.market.length+' 个币种 · '+(s.wsConnected?'WebSocket实时行情':'正在连接 Gate')+(s.error?' · '+s.error:'');
 trades.innerHTML=s.trades.map(t=>'<tr><td>'+new Date(t.time).toLocaleTimeString()+'</td><td>'+t.symbol+'</td><td>'+t.direction+'</td><td>'+t.notional.toFixed(2)+'</td><td>'+(t.entryNet*100).toFixed(3)+'%</td><td>'+(t.exitNet*100).toFixed(3)+'%</td><td class="'+(t.pnl>=0?'green':'red')+'">'+(t.pnl>=0?'+':'')+t.pnl.toFixed(4)+'</td></tr>').join('')||'<tr><td colspan="7">暂无成交</td></tr>';
