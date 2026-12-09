@@ -51,21 +51,22 @@ async function gatePrivateGet(path,query=''){
     const url='https://api.gateio.ws/api/v4'+path+(query?'?'+query:'');
     const r=await fetch(url,{signal:c.signal,headers:{accept:'application/json',...headers}});
     const body=await r.text();
-    if(!r.ok) throw Error('Gate私有接口 '+r.status+': '+body.slice(0,160));
+    if(!r.ok){let detail='HTTP '+r.status;try{const j=JSON.parse(body);if(j&&j.label)detail+=' '+String(j.label).slice(0,80);else if(j&&j.message)detail+=' '+String(j.message).slice(0,80)}catch{}throw Error(detail);}
     return JSON.parse(body);
   }finally{clearTimeout(t)}
 }
 async function refreshAccount(){
-  if(!process.env.GATE_API_KEY||!process.env.GATE_API_SECRET){state.account={...state.account,connected:false,mode:'未配置',error:'请在Render环境变量配置GATE_API_KEY/GATE_API_SECRET'};return}
+  if(!process.env.GATE_API_KEY||!process.env.GATE_API_SECRET){state.account={...state.account,connected:false,mode:'未配置',error:'请在Render环境变量配置GATE_API_KEY/GATE_API_SECRET'};console.log('Gate account auth: NOT_CONFIGURED');return}
   try{
     const [spotAcc,futAcc]=await Promise.all([gatePrivateGet('/spot/accounts'),gatePrivateGet('/futures/usdt/accounts')]);
     const su=(spotAcc||[]).find(x=>String(x.currency).toUpperCase()==='USDT');
     const spotUSDT=n(su?.available);
     const futuresUSDT=n(futAcc?.available);
     state.account={connected:true,mode:'只读连接',spotUSDT,futuresUSDT,totalUSDT:spotUSDT+futuresUSDT,updatedAt:Date.now(),error:null};
+    console.log('Gate account auth: OK');
     state.totalCapital=spotUSDT+futuresUSDT;
     state.arbitrageCapital=futuresUSDT>0?futuresUSDT:spotUSDT;
-  }catch(e){state.account={...state.account,connected:false,mode:'连接失败',error:e.message,updatedAt:Date.now()};}
+  }catch(e){const safe=String(e?.message||'unknown').slice(0,140);state.account={...state.account,connected:false,mode:'连接失败',error:safe,updatedAt:Date.now()};console.log('Gate account auth: FAILED '+safe);}
 }
 function usdtPair(s){
   return typeof s==='string' && /^[A-Z0-9]+_USDT$/.test(s) &&
