@@ -36,7 +36,7 @@ function scheduleRefresh(){
 
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
 function gateCredential(name){
-  const raw=String(process.env[name]||'').replace(/^\\uFEFF/,'').trim();
+  const raw=String(process.env[name]??'').replace(/^\uFEFF/,'').trim();
   if((raw.startsWith('"')&&raw.endsWith('"'))||(raw.startsWith("'")&&raw.endsWith("'"))) return raw.slice(1,-1).trim();
   return raw;
 }
@@ -72,7 +72,7 @@ async function refreshAccount(){
     console.log('Gate account auth: OK');
     state.totalCapital=spotUSDT+futuresUSDT;
     state.arbitrageCapital=futuresUSDT>0?futuresUSDT:spotUSDT;
-  }catch(e){const safe=String(e?.message||'unknown').slice(0,140);state.account={...state.account,connected:false,mode:'连接失败',error:safe,updatedAt:Date.now()};console.log('Gate account auth: FAILED '+safe);}
+  }catch(e){const safe=String(e?.message||'unknown').slice(0,140);state.account={...state.account,connected:false,mode:'连接失败',error:safe,updatedAt:Date.now()};console.log('Gate account auth: FAILED '+safe+' keyLen='+gateCredential('GATE_API_KEY').length+' secretLen='+gateCredential('GATE_API_SECRET').length);}
 }
 function usdtPair(s){
   return typeof s==='string' && /^[A-Z0-9]+_USDT$/.test(s) &&
