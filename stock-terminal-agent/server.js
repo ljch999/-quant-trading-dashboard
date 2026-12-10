@@ -14,7 +14,7 @@ let runtimeCreds={key:"",secret:""};
 const contractCache=new Map();
 const spotMarketCache=new Map();
 const futuresMarketCache=new Map();
-let wsStarted=false, fastScanTimer=null;
+let wsStarted=false, fastScanTimer=null;\nconst openingPairs=new Set();\nconst LIVE_TRADING=String(process.env.LIVE_TRADING||"false").toLowerCase()==="true";
 
 let state={
   enabled:false,
@@ -268,7 +268,7 @@ updateBalance();
 
 app.get("/api/state",async(req,res)=>{
   await updateBalance();
-  res.json({...state,connected:!!(creds().key&&creds().secret)});
+  res.json({...state,connected:!!(creds().key&&creds().secret),liveTrading:LIVE_TRADING});
 });
 app.get("/api/balance",async(req,res)=>{try{res.json(await getBalance())}catch(e){res.status(400).json({error:e.message})}});
 app.get("/api/scan",async(req,res)=>{try{const opportunities=contractCache.size?fastScan():await scan();res.json({opportunities,scannedContracts:state.scannedContracts,lastScan:state.lastScan})}catch(e){res.status(400).json({error:e.message})}});
