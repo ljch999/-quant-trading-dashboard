@@ -1,65 +1,12 @@
-<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#05080d"><title>佳成量化交易</title><link rel="stylesheet" href="style.css"></head>
-<body>
-<header class="top">
-  <div class="brand"><div class="logo">佳</div><div><b>佳成量化交易</b><small>GATE USDT PERPETUAL · QUANT TERMINAL</small></div></div>
-  <div class="head-right"><span id="status">● 连接中</span><span id="planBadge" class="badge">免费版</span><button id="planToggle">VIP</button></div>
-</header>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>A股·量化分析终端</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="app">
+<header><div><div class="brand">A股<span>·</span>量化分析终端</div><div class="sub">实时行情 · 因子评分 · 策略雷达 · 自选监控</div></div><div class="status"><i></i><span id="status">行情连接中</span><b id="clock">--:--:--</b></div></header>
+<nav><button class="active" data-tab="dashboard">市场总览</button><button data-tab="rank">量化选股</button><button data-tab="watch">自选股</button><button data-tab="strategy">策略实验室</button></nav>
 <main>
-<section class="vipbar"><div><b id="planTitle">免费版</b><span id="planDesc">实时行情 · K线 · 模拟交易</span></div><div><button id="rechargeBtn" class="gold">充值</button><button id="upgradeBtn">开通VIP</button></div></section>
-
-<section class="hot panel">
- <div class="section-title"><div><b>热门合约 TOP 10</b><small>Gate USDT 永续 · 24H 成交额排序</small></div><span id="lastUpdate">等待数据</span></div>
- <div id="hotList" class="hot-list"></div>
-</section>
-
-<section class="news panel ai-news-panel">
- <div class="section-title"><div><b>AI实时市场消息</b><small>AI AUTO · 基于实时行情与量化数据分析</small></div><span id="newsStatus">AI待机</span></div>
- <div id="newsList" class="news-list"><div class="news-empty">打开下方 AI 全自动后，这里显示 AI 实时市场判断与重点消息。</div></div>
-</section>
-
-<section class="market panel">
- <div class="market-head">
-   <div><b id="symbolTitle">BTC/USDT</b><small>USDT PERPETUAL · LIVE</small></div>
-   <div class="tools"><select id="marketSelect"></select><select id="tf"><option value="10s">10秒</option><option value="1m">1分</option><option value="5m">5分</option><option value="15m">15分</option><option value="30m">30分</option><option value="1h" selected>1小时</option><option value="4h">4小时</option><option value="8h">8小时</option><option value="1d">1天</option><option value="7d">7天</option></select><button id="refresh">↻</button></div>
- </div>
- <div class="hero"><strong id="heroPrice">--</strong><span id="heroChange">--</span></div>
- <canvas id="chart"></canvas>
- <div id="marketCards" class="cards"></div>
-</section>
-
-<section class="trade panel">
- <div class="section-title"><div><b>模拟交易</b><small>Paper Trading · 实盘下单已锁定</small></div><span class="sim">SIM</span></div>
- <div class="trade-grid">
-  <div class="form">
-   <label>交易对<select id="tradeSymbol"></select></label>
-   <div class="twins"><button id="longBtn" class="long active">开多</button><button id="shortBtn" class="short">开空</button></div>
-   <label>名义仓位 USDT<input id="notional" type="number" value="100" min="1" step="1"></label>
-   <label>杠杆<select id="leverage"><option value="auto">AUTO</option><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option><option>20</option><option>50</option><option>75</option><option>100</option></select></label>
-   <div class="twins"><label>止盈 %<input id="tp" type="number" value="2" min="0" step=".1"></label><label>止损 %<input id="sl" type="number" value="1" min="0" step=".1"></label></div>
-   <button id="openTrade" class="primary">模拟开仓</button><div id="tradeMsg" class="msg">等待实时价格…</div>
-  </div>
-  <div class="account"><div class="account-main"><small>账户权益</small><b id="equity">$1,000.00</b></div><div class="account-grid"><div><small>余额</small><b id="balance">$1,000</b></div><div><small>可用</small><b id="available">$1,000</b></div><div><small>浮盈亏</small><b id="pnl">$0</b></div></div></div>
- </div>
-</section>
-
-<section class="quant panel">
- <div class="section-title"><div><b>QUANT ENGINE</b><small>策略 · 回测 · 风控 · 扫描 · AI</small></div></div>
- <div class="tabs">
-  <button class="qtab active" data-tab="signal">信号</button><button class="qtab vip" data-tab="backtest">回测</button><button class="qtab vip" data-tab="risk">风控</button><button class="qtab vip" data-tab="scanner">扫描</button><button class="qtab vip ai-tab" data-tab="ai">AI 全自动</button>
- </div>
- <div id="view-signal" class="view active"><div class="signal-toolbar"><label>选择币种<select id="signalSymbol"></select></label><span id="signalPrice">--</span></div><div class="signal-grid"><div><small>策略</small><b>EMA 9/21 + RSI</b></div><div><small>当前信号</small><b id="signal">等待</b></div><div><small>原因</small><b id="signalReason">K线加载中</b></div></div></div>
- <div id="view-backtest" class="view"><div class="form-row"><label>K线数量<select id="btBars"><option>60</option><option selected>120</option></select></label><label>止盈<input id="qtp" type="number" value="2"></label><label>止损<input id="qsl" type="number" value="1"></label><button id="runBacktest" class="primary">运行</button></div><div class="stat-grid"><div><small>收益率</small><b id="btReturn">--</b></div><div><small>胜率</small><b id="btWin">--</b></div><div><small>交易数</small><b id="btTrades">--</b></div><div><small>最大回撤</small><b id="btDD">--</b></div></div><div id="strategyLog" class="msg">VIP量化回测引擎</div></div>
- <div id="view-risk" class="view"><div class="form-row"><label>单笔风险%<input id="riskPct" value="1" type="number"></label><label>最大日亏损%<input id="dailyLoss" value="3" type="number"></label><label>最大持仓<input id="maxPos" value="3" type="number"></label><label>最大杠杆<input id="riskLeverage" value="100" type="number" min="1" max="100"></label><label>单笔仓位<input id="riskNotional" value="100" type="number"></label></div></div>
- <div id="view-scanner" class="view"><div class="scan-head"><b>TOP 10 策略扫描</b><button id="scanNow">立即扫描</button></div><div id="scanList"></div></div>
- <div id="view-ai" class="view"><div class="ai-head"><div><b>AI AUTO</b><small>大模型实时分析 · 自动择币 · 自动择向 · 自动模拟执行</small></div><button id="aiToggle" class="ai-off">OFF</button></div><div class="ai-grid"><label>单笔风险%<input id="aiRisk" value="1" type="number"></label><label>最大日亏损%<input id="aiDaily" value="3" type="number"></label><label>最大持仓<input id="aiMaxPos" value="2" type="number"></label><label>最大杠杆<input id="aiMaxLev" value="100" type="number"></label><label>单笔仓位<input id="aiNotional" value="100" type="number"></label><label>止盈%<input id="aiTP" value="2" type="number"></label><label>止损%<input id="aiSL" value="1" type="number"></label></div><div class="ai-status"><div><small>AI决策</small><b id="aiDecision">待机</b><span id="aiReason">打开后开始分析</span></div><div><small>标的</small><b id="aiSymbol">--</b><span id="aiScore">置信度 --</span></div><div><small>执行</small><b id="aiExec">LLM · SIM ONLY</b><span id="aiCooldown">等待启动</span></div></div></div></div>
-</section>
-
-<section class="positions panel"><div class="section-title"><div><b>POSITIONS & ORDERS</b><small>实时模拟账户</small></div></div><div class="cols"><div><h4>当前持仓</h4><div id="positions"></div></div><div><h4>订单记录</h4><div id="orders"></div></div></div></section>
-</main>
-<nav class="bottom-nav"><a class="bottom-nav-item active" href="/"><span>📊</span><b>交易</b></a><a class="bottom-nav-item" href="/ai.html"><span>🤖</span><b>AI助手</b></a></nav>
-<div id="rechargeModal" class="modal" hidden><div class="modal-card"><div class="modal-head"><b>VIP充值</b><button id="closeRecharge">×</button></div><p>选择套餐后进入支付流程。</p><div class="price-grid"><button data-plan="monthly">包月 <b>20 USDT</b></button><button data-plan="yearly">包年 <b>200 USDT</b></button></div><small>微信支付需要配置你的收款二维码/链接。</small></div></div>
-<footer>Gate Futures market data · Paper Trading only · Real order endpoint disabled</footer>
-<script src="app.js"></script>
-</body></html>
+<section id="dashboard" class="tab active"><div class="cards"><div><small>上证指数</small><strong id="sh">--</strong><em id="shc">--</em></div><div><small>市场涨跌</small><strong id="breadth">--</strong><em>实时扫描</em></div><div><small>强势股数量</small><strong id="strong">--</strong><em>量化评分 ≥ 70</em></div><div><small>平均换手</small><strong id="turn">--</strong><em>样本市场</em></div></div>
+<div class="grid"><div class="panel"><div class="title">市场雷达 <span id="updated">--</span></div><div id="radar" class="radar"></div></div><div class="panel"><div class="title">策略信号</div><div id="signals" class="signals"></div></div></div>
+<div class="panel"><div class="title">实时行情 <input id="search" placeholder="搜索股票名称/代码"><button id="refresh">刷新</button></div><div class="tablewrap"><table><thead><tr><th>代码</th><th>名称</th><th>最新价</th><th>涨跌幅</th><th>成交额</th><th>换手率</th><th>量比</th><th>量化分</th><th>信号</th></tr></thead><tbody id="tbody"></tbody></table></div></div></section>
+<section id="rank" class="tab"><div class="panel"><div class="title">量化选股 <span>多因子综合评分</span></div><div class="factor"><label>动量 <input id="momentum" type="range" min="0" max="100" value="40"></label><label>成交量 <input id="volume" type="range" min="0" max="100" value="30"></label><label>低波动 <input id="volatility" type="range" min="0" max="100" value="30"></label><button id="run">运行筛选</button></div><div id="ranklist" class="ranklist"></div></div></section>
+<section id="watch" class="tab"><div class="panel"><div class="title">我的自选股</div><div class="add"><input id="codeInput" placeholder="输入6位代码，例如 600519"><button id="add">加入自选</button></div><div id="watchlist"></div></div></section>
+<section id="strategy" class="tab"><div class="panel"><div class="title">策略实验室</div><div class="strategygrid"><div><h3>趋势突破</h3><p>价格动量 + 成交量放大 + 强势评分</p><span>风险：中</span></div><div><h3>低波动</h3><p>波动收缩 + 稳定换手 + 回撤过滤</p><span>风险：中低</span></div><div><h3>量价共振</h3><p>涨幅、量比、换手率联合打分</p><span>风险：中高</span></div></div><div class="notice">本页面用于行情研究与量化分析展示，不构成投资建议。数据源可能存在延迟。</div></div></section>
+</main><footer>© A股量化分析终端 · 研究模式</footer></div><script src="/app.js"></script></body></html>
