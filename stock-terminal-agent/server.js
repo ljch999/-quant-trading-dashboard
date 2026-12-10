@@ -56,13 +56,15 @@ async function getData(){
   ]);
   const frames={}; intervals.forEach((i,j)=>{const c=candles(raw[j]);frames[i]={candles:c,ind:indicators(c)}})
   const s=spotTick?.[0]||{}, f=futTick?.[0]||{}, st=stats?.[0]||{};
-  const bids=(book.bids||[]).map(x=>[n(x[0]),n(x[1])]),asks=(book.asks||[]).map(x=>[n(x[0]),n(x[1])]);
+  const levels=x=>Array.isArray(x)?[n(x[0]),n(x[1])]:[n(x?.p),n(x?.s)];
+  const bids=(book.bids||[]).map(levels).filter(x=>x[0]>0&&x[1]>=0),asks=(book.asks||[]).map(levels).filter(x=>x[0]>0&&x[1]>=0);
+  const fbids=(fbook.bids||[]).map(levels).filter(x=>x[0]>0&&x[1]>=0),fasks=(fbook.asks||[]).map(levels).filter(x=>x[0]>0&&x[1]>=0);
   const bidVol=bids.reduce((a,x)=>a+x[1],0),askVol=asks.reduce((a,x)=>a+x[1],0);
-  const fb=(fbook.bids||[]).reduce((a,x)=>a+n(x[1]),0),fa=(fbook.asks||[]).reduce((a,x)=>a+n(x[1]),0);
+  const fb=fbids.reduce((a,x)=>a+x[1],0),fa=fasks.reduce((a,x)=>a+x[1],0);
   const price=n(s.last||f.last), scores=["5m","15m","1h","4h","1d"].map(i=>frames[i].ind.score/frames[i].ind.maxScore);
   const composite=avg(scores);
   const support=Math.min(...frames["1h"].candles.slice(-50).map(x=>x.l)),resistance=Math.max(...frames["1h"].candles.slice(-50).map(x=>x.h));
-  const data={ts:now,source:"Gate.io",symbol:"ETH/USDT",price,spot:{change24:n(s.change_percentage),high24:n(s.high_24h),low24:n(s.low_24h),volume24:n(s.base_volume||s.volume_24h)},futures:{last:n(f.last),mark:n(f.mark_price),index:n(f.index_price),funding:n(f.funding_rate),nextFunding:n(f.funding_next_apply),change24:n(f.change_percentage)},contract:{minOrder:n(contract.order_size_min),leverageMax:n(contract.leverage_max)},frames,composite:{score:composite*100,label:composite>=.45?"强势看多":composite>=.15?"偏多":composite<=-.45?"强势看空":composite<=-.15?"偏空":"震荡中性"},levels:{support,resistance},book:{spotBid:bidVol,spotAsk:askVol,spotImbalance:(bidVol+askVol)?(bidVol-askVol)/(bidVol+askVol)*100:0,futImbalance:(fb+fa)?(fb-fa)/(fb+fa)*100:0,bids:bids.slice(0,10),asks:asks.slice(0,10)},stats:{openInterest:n(st.open_interest),openInterestUsd:n(st.open_interest_usd),topLsrAccount:n(st.top_lsr_account),topLsrSize:n(st.top_lsr_size),longUsers:n(st.long_users),shortUsers:n(st.short_users),longTaker:n(st.long_taker_size),shortTaker:n(st.short_taker_size)},server:{cacheMs:5000}};
+  const data={ts:now,source:"Gate.io",symbol:"ETH/USDT",price,spot:{change24:n(s.change_percentage),high24:n(s.high_24h),low24:n(s.low_24h),volume24:n(s.base_volume||s.volume_24h)},futures:{last:n(f.last),mark:n(f.mark_price),index:n(f.index_price),funding:n(f.funding_rate),nextFunding:n(f.funding_next_apply||contract.funding_next_apply),change24:n(f.change_percentage)},contract:{minOrder:n(contract.order_size_min)||0.1,leverageMax:n(contract.leverage_max)},frames,composite:{score:composite*100,label:composite>=.45?"强势看多":composite>=.15?"偏多":composite<=-.45?"强势看空":composite<=-.15?"偏空":"震荡中性"},levels:{support,resistance},book:{spotBid:bidVol,spotAsk:askVol,spotImbalance:(bidVol+askVol)?(bidVol-askVol)/(bidVol+askVol)*100:0,futImbalance:(fb+fa)?(fb-fa)/(fb+fa)*100:0,bids:bids.slice(0,10),asks:asks.slice(0,10)},stats:{openInterest:n(st.open_interest),openInterestUsd:n(st.open_interest_usd),topLsrAccount:n(st.top_lsr_account),topLsrSize:n(st.top_lsr_size),longUsers:n(st.long_users),shortUsers:n(st.short_users),longTaker:n(st.long_taker_size),shortTaker:n(st.short_taker_size)},server:{cacheMs:5000}};
   cache.set("all",{at:now,data});return data;
 }
 app.get("/health",(req,res)=>res.json({ok:true,service:"gate-eth-analysis"}));
