@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.4",
+  "Category": "Games",
+  "Description": "贺思杰：富豪人生 - 开放世界原型",
+  "Modules": [
+    {
+      "Name": "HesJieRichLife",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}
