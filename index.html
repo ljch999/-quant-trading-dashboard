@@ -161,7 +161,7 @@ function loop(now){
  if(driving){car.position.x+=rx*speed*dt;car.position.z+=fx*speed*dt;player.position.copy(car.position);player.position.y=.1}
  else {player.position.x+=rx*speed*dt;player.position.z+=fx*speed*dt}
  player.position.x=Math.max(-112,Math.min(112,player.position.x));player.position.z=Math.max(-112,Math.min(112,player.position.z));
- if(Math.hypot(fx,rx)>.1)player.rotation.y=Math.atan2(rx,fx);
+ if(Math.hypot(inputF,inputR)>.1){player.rotation.y=Math.atan2(rx,fx);camYaw=player.rotation.y;}
  for(const n of npcs){n.position.x=n.userData.baseX+Math.sin(now/1300+n.userData.phase)*2.4;n.position.z=n.userData.baseZ+Math.cos(now/1700+n.userData.phase)*2.4;
   const v=new THREE.Vector3(n.position.x,n.position.y+3,n.position.z).project(camera);const l=n.userData.label;l.style.left=((v.x+1)/2*innerWidth)+"px";l.style.top=((1-v.y)/2*innerHeight)+"px";l.style.display=(v.z<1&&Math.abs(v.x)<1.2&&Math.abs(v.y)<1.2)?"block":"none";
  }
