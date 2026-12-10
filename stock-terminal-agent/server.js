@@ -185,7 +185,7 @@ async function placeFundingArb(o){
   const bal=await getBalance();
   const available=n(bal?.spotUsdt);
   if(available<=0)throw new Error("USDT 可用余额不足");
-  const notional=Math.max(5,Math.min(available/Math.max(1,state.config.maxConcurrent),available*0.45));
+  const spotBudget=available*0.50;\n  const futuresBudget=available*0.50;\n  const notional=Math.max(5,Math.min(spotBudget/Math.max(1,state.config.maxConcurrent),futuresBudget/Math.max(1,state.config.maxConcurrent)));
   if(notional<=0)throw new Error("USDT 可用余额不足");
   const contract=o.pair;
   const multiplier=Math.abs(n(o.quantoMultiplier)||1);
