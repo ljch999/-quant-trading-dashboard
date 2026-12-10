@@ -193,8 +193,8 @@ async function placeFundingArb(o){
   if(!LIVE_TRADING) throw new Error("真实交易未开启（LIVE_TRADING=false）");
   const c=creds(); if(!c.key||!c.secret)throw new Error("Gate API 未连接");
   if(openingPairs.has(o.pair)) throw new Error("该币种正在开仓处理中");
-  openingPairs.add(o.pair);
   if(state.trades.filter(x=>x.status==="OPEN").length>=state.config.maxConcurrent)throw new Error("达到同时持仓上限");
+  openingPairs.add(o.pair);
   try {
   const bal=await getBalance();
   const spotAvailable=n(bal?.spotUsdt);
