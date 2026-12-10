@@ -14,7 +14,9 @@ let runtimeCreds={key:"",secret:""};
 const contractCache=new Map();
 const spotMarketCache=new Map();
 const futuresMarketCache=new Map();
-let wsStarted=false, fastScanTimer=null;\nconst openingPairs=new Set();\nconst LIVE_TRADING=String(process.env.LIVE_TRADING||"false").toLowerCase()==="true";
+let wsStarted=false, fastScanTimer=null;
+const openingPairs=new Set();
+const LIVE_TRADING=String(process.env.LIVE_TRADING||"false").toLowerCase()==="true";
 
 let state={
   enabled:false,
