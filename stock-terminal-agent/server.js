@@ -93,7 +93,7 @@ function fastScan(){
     // The trading worker still requires estimatedNetRate > 0 before placing any order.
     rows.push({pair,rate,nextFundingAt:next*1000,secondsToFunding:Math.round(seconds),minutesToFunding:Number(minutes.toFixed(2)),spotAsk,spotBid,futBid,futAsk,basis:(futBid-spotAsk)/spotAsk,estimatedNetRate:netRate,quantoMultiplier:multiplier,orderSizeMin:minSize,orderSizeMax:maxSize,estimatedNetPct:Number((netRate*100).toFixed(4)),score:(minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)});
   }
-  rows.sort((a,b)=>b.score-a.score);state.opportunities=rows.slice(0,200);state.lastScan=now();return state.opportunities;
+  rows.sort((a,b)=>a.secondsToFunding-b.secondsToFunding || b.estimatedNetRate-a.estimatedNetRate);state.opportunities=rows.slice(0,200);state.lastScan=now();return state.opportunities;
 }
 function connectWs(url,onOpen,onMessage,label){
   let ws;const start=()=>{ws=new WebSocket(url,{headers:{"timeUnit":"microsecond"}});
@@ -171,7 +171,7 @@ async function scan(){
         score: (minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)
       });
     }
-    rows.sort((a,b)=>b.score-a.score);
+    rows.sort((a,b)=>a.secondsToFunding-b.secondsToFunding || b.estimatedNetRate-a.estimatedNetRate);
     state.opportunities=rows.slice(0,200);
     state.scannedContracts=contracts.length;
     state.lastScan=now();
