@@ -190,8 +190,12 @@ async function setFuturesLeverage(contract){
 }
 async function placeFundingArb(o){
   if(!state.enabled) throw new Error("自动套利已关闭");
+  if(!LIVE_TRADING) throw new Error("真实交易未开启（LIVE_TRADING=false）");
   const c=creds(); if(!c.key||!c.secret)throw new Error("Gate API 未连接");
+  if(openingPairs.has(o.pair)) throw new Error("该币种正在开仓处理中");
+  openingPairs.add(o.pair);
   if(state.trades.filter(x=>x.status==="OPEN").length>=state.config.maxConcurrent)throw new Error("达到同时持仓上限");
+  try {
   const bal=await getBalance();
   const spotAvailable=n(bal?.spotUsdt);
   const futuresAvailable=n(bal?.futuresAvailable);
@@ -241,6 +245,9 @@ async function placeFundingArb(o){
     }
     throw e;
   }
+  } finally {
+    openingPairs.delete(o.pair);
+  }
 }
 async function closeTrade(trade){
   // Conservative close endpoint: caller must confirm positions exist; use market IOC on both legs.
@@ -267,7 +274,7 @@ async function worker(){
     for(const o of state.opportunities){
       if(o.minutesToFunding<=state.config.nearMinutes && o.estimatedNetRate>0){
         const existing=state.trades.find(x=>x.status==="OPEN"&&x.pair===o.pair);
-        if(!existing){
+        if(!existing && !openingPairs.has(o.pair)){
           try{await placeFundingArb(o)}catch(e){state.lastError=e.message}
         }
       }
