@@ -56,6 +56,7 @@ async function gate(method,path,{query="",body=null,auth=false}={}){
   return data;
 }
 function n(v){const x=Number(v);return Number.isFinite(x)?x:0}
+function d01(v){return Math.round(n(v)*10)/10}
 function pct(v){return (n(v)*100).toFixed(4)+"%"}
 function now(){return Date.now()}
 async function getBalance(){
@@ -68,7 +69,7 @@ async function getBalance(){
   const spotUsdt=n(usdt?.available)+n(usdt?.locked);
   const futuresTotal=n(fut?.total);
   const futuresAvailable=n(fut?.available);
-  return {spotUsdt,futuresTotal,futuresAvailable,total:spotUsdt+futuresTotal,updatedAt:now()};
+  return {spotUsdt:d01(spotUsdt),futuresTotal:d01(futuresTotal),futuresAvailable:d01(futuresAvailable),total:d01(spotUsdt+futuresTotal),updatedAt:now()};
 }
 async function getAllContracts(){
   // Gate's current API accepts the contracts collection without pagination.
@@ -196,10 +197,10 @@ async function placeFundingArb(o){
   const futuresAvailable=n(bal?.futuresAvailable);
   const total=n(bal?.total);
   if(total<=0)throw new Error("总资金不足");
-  const spotBudget=total*0.50;
-  const futuresBudget=total*0.50;
-  const capitalPerSide=Math.min(spotAvailable,spotBudget,futuresAvailable,futuresBudget);
-  const notional=Math.max(5,capitalPerSide/Math.max(1,state.config.maxConcurrent));
+  const spotBudget=d01(total*0.50);
+  const futuresBudget=d01(total*0.50);
+  const capitalPerSide=d01(Math.min(spotAvailable,spotBudget,futuresAvailable,futuresBudget));
+  const notional=d01(capitalPerSide/Math.max(1,state.config.maxConcurrent));
   if(notional<=0)throw new Error("现货或合约可用资金不足");
   const contract=o.pair;
   // Force the futures position to 1x isolated leverage before opening the hedge.
@@ -212,7 +213,7 @@ async function placeFundingArb(o){
   if(minSize>0) size=Math.max(size,Math.ceil(minSize));
   if(maxSize>0) size=Math.min(size,Math.floor(maxSize));
   if(!Number.isFinite(size)||size<=0)throw new Error("资金不足以满足该合约最小下单张数");
-  const actualNotional=size*multiplier*Math.max(1,n(o.futBid));
+  const actualNotional=d01(size*multiplier*Math.max(1,n(o.futBid)));
   if(actualNotional>spotBudget*0.9||actualNotional>futuresBudget*0.9)throw new Error("下单规模超过50/50资金预算");
   // Positive funding: buy spot with quote USDT + short perpetual.
   // If the second leg fails, immediately unwind the first leg.
@@ -227,7 +228,7 @@ async function placeFundingArb(o){
     if(fut?.status==="cancelled"||fut?.finish_as==="cancelled"){
       throw new Error("合约腿未成交，已准备撤销现货腿");
     }
-    const trade={id:Date.now().toString(),pair:o.pair,notional:actualNotional,spotOrder:spot?.id||null,futuresOrder:fut?.id||null,fundingAt:o.nextFundingAt,status:"OPEN",createdAt:now()};
+    const trade={id:Date.now().toString(),pair:o.pair,notional:d01(actualNotional),spotOrder:spot?.id||null,futuresOrder:fut?.id||null,fundingAt:o.nextFundingAt,status:"OPEN",createdAt:now()};
     state.trades.unshift(trade); state.trades=state.trades.slice(0,100);
     return trade;
   }catch(e){
