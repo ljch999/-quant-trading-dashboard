@@ -2,60 +2,167 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#0a0d14">
-<title>富豪贺思杰｜财富人生</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#070a10">
+<title>贺思杰｜富豪人生 3D</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:#070a10;color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:hidden}
-header{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:#0b0f18;border-bottom:1px solid #242b38;position:sticky;top:0;z-index:10}
-.brand{font-weight:800;font-size:19px}.gold{color:#e2bb67}.muted{color:#8e9aaa;font-size:13px}
-.wrap{max-width:1100px;margin:auto;padding:14px}
-.hero{border:1px solid #2b303b;border-radius:20px;padding:22px;background:radial-gradient(circle at 85% 10%,#59452255,transparent 32%),linear-gradient(145deg,#121925,#0d121b);box-shadow:0 15px 40px #0005}
-.tag{font-size:11px;letter-spacing:3px;color:#dcb768}.hero h1{font-size:34px;margin:8px 0}.hero p{color:#9aa6b6;line-height:1.6;margin:8px 0}.money{font-size:31px;font-weight:900;color:#f0d27e;margin:16px 0 4px}
-button{border:0;border-radius:10px;padding:11px 16px;font-weight:800;cursor:pointer}.primary{background:#e0b85e;color:#171108}.secondary{background:#1b2432;color:#e7edf6;border:1px solid #303a49}
-.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.card{background:#101620;border:1px solid #252d3a;border-radius:15px;padding:15px}.card small{color:#8e9aaa}.card b{display:block;font-size:20px;margin-top:7px}
-.main{display:grid;grid-template-columns:1.35fr .9fr;gap:12px;margin-top:12px}
-.barbox{height:180px;display:flex;align-items:end;gap:10px;padding-top:12px}.bar{flex:1;background:linear-gradient(#e3bd68,#755722);border-radius:8px 8px 2px 2px;min-height:20px}
-.row{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #232b37}.row:last-child{border-bottom:0}
-.green{color:#5de0a2}.red{color:#ff7b87}
-.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#161e2b;border:1px solid #374254;padding:11px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:30}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-@media(max-width:760px){header{height:56px}.brand{font-size:17px}.wrap{padding:10px}.hero{padding:18px}.hero h1{font-size:28px}.grid{grid-template-columns:repeat(2,1fr)}.main{grid-template-columns:1fr}.card b{font-size:18px}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070a10;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+.top{position:absolute;top:max(14px,env(safe-area-inset-top));left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.brand{background:rgba(7,10,16,.72);backdrop-filter:blur(12px);border:1px solid rgba(255,215,120,.22);border-radius:14px;padding:9px 13px;box-shadow:0 8px 30px #0006}
+.brand b{display:block;color:#f5d27a;font-size:16px}.brand span{font-size:11px;color:#b8c0cc}
+.stats{background:rgba(7,10,16,.72);backdrop-filter:blur(12px);border:1px solid #ffffff18;border-radius:14px;padding:8px 12px;text-align:right;font-size:11px;color:#b8c0cc}
+.stats strong{display:block;color:#fff;font-size:15px}
+#toast{position:absolute;left:50%;top:19%;transform:translateX(-50%);background:rgba(8,11,18,.88);border:1px solid #f5d27a55;padding:10px 15px;border-radius:999px;font-size:13px;opacity:0;transition:.25s;white-space:nowrap}
+#hint{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);font-size:12px;color:#fff9;background:#0008;padding:7px 11px;border-radius:9px;white-space:nowrap}
+#joy{position:absolute;left:18px;bottom:22px;width:122px;height:122px;border-radius:50%;background:#ffffff10;border:1px solid #ffffff20;pointer-events:auto}
+#knob{position:absolute;width:54px;height:54px;left:34px;top:34px;border-radius:50%;background:#ffffff28;border:1px solid #ffffff45;box-shadow:0 4px 15px #0008}
+.actions{position:absolute;right:18px;bottom:25px;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:auto}
+.actions button{border:1px solid #ffffff25;background:#0b0f18cc;color:#fff;border-radius:13px;padding:11px 14px;font-size:12px;backdrop-filter:blur(8px)}
+.actions button.gold{background:#b88a2b;color:#fff;border-color:#f5d27a}
+#panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.98);width:min(88vw,420px);background:#090d15ee;border:1px solid #f5d27a55;border-radius:20px;padding:20px;display:none;pointer-events:auto;box-shadow:0 20px 80px #000c}
+#panel h2{margin:0 0 8px;color:#f5d27a;font-size:20px}.paneltext{color:#cbd2dd;font-size:13px;line-height:1.7}
+.panelrow{display:flex;gap:8px;margin-top:14px}.panelrow button{flex:1;padding:11px;border-radius:11px;border:1px solid #ffffff20;background:#151b27;color:#fff}.panelrow .gold{background:#b88a2b}
+@media(min-width:800px){#joy{left:30px;bottom:30px}.actions{right:30px;bottom:30px}#hint{bottom:28px}}
 </style>
 </head>
 <body>
-<header><div class="brand"><span class="gold">贺思杰</span> · 富豪人生</div><div class="muted">财富模拟世界</div></header>
-<div class="wrap">
-<section class="hero">
-<div class="tag">WEALTH · LIFE · EMPIRE</div>
-<h1>打造属于贺思杰的商业帝国</h1>
-<p>经营公司、投资项目、购买豪宅豪车，不断扩大你的财富版图。</p>
-<div class="money" id="money">¥ 12,680,000</div>
-<div class="muted">当前总资产 · 本地模拟存档</div>
-<div class="actions">
-<button class="primary" onclick="work()">开始经营</button>
-<button class="secondary" onclick="buyCar()">购买豪车</button>
-<button class="secondary" onclick="resetGame()">重新开始</button>
+<div id="game"></div>
+<div id="hud">
+  <div class="top">
+    <div class="brand"><b>贺思杰 · 富豪人生</b><span>开放城市 · 3D体验版</span></div>
+    <div class="stats"><span>资产</span><strong id="money">¥12,680,000</strong><span id="time">12:00 · 晴</span></div>
+  </div>
+  <div id="toast"></div>
+  <div id="hint">左侧摇杆移动 · 靠近人物/车辆/别墅可互动</div>
+  <div id="joy"><div id="knob"></div></div>
+  <div class="actions">
+    <button id="interact">互动</button>
+    <button id="car" class="gold">进入豪车</button>
+    <button id="house">我的别墅</button>
+  </div>
+  <div id="panel">
+    <h2 id="panelTitle">贺思杰的城市</h2>
+    <div class="paneltext" id="panelText"></div>
+    <div class="panelrow"><button id="closePanel">关闭</button><button class="gold" id="earn">经营公司 +¥100,000</button></div>
+  </div>
 </div>
-</section>
-<section class="grid">
-<div class="card"><small>现金</small><b id="cash">¥2,680,000</b></div>
-<div class="card"><small>公司估值</small><b>¥8,200,000</b></div>
-<div class="card"><small>投资资产</small><b>¥1,350,000</b></div>
-<div class="card"><small>今日收益</small><b class="green" id="profit">+¥86,200</b></div>
-</section>
-<section class="main">
-<div class="card"><h2>财富增长</h2><div class="barbox"><div class="bar" style="height:30%"></div><div class="bar" style="height:43%"></div><div class="bar" style="height:58%"></div><div class="bar" style="height:74%"></div><div class="bar" style="height:90%"></div></div><div class="row"><span>第一阶段</span><span>¥1.2M</span></div><div class="row"><span>第二阶段</span><span>¥3.8M</span></div><div class="row"><span>第三阶段</span><span>¥7.6M</span></div></div>
-<div class="card"><h2>我的资产</h2><div class="row"><span>🏢 公司</span><span class="green">¥8.2M</span></div><div class="row"><span>🏠 豪宅</span><span>¥1.6M</span></div><div class="row"><span>🚗 豪车</span><span id="car">未购买</span></div><div class="row"><span>📈 投资</span><span>¥1.35M</span></div></div>
-</section></div><div class="toast" id="toast"></div>
-<script>
-const initial={money:12680000,cash:2680000,car:false};let state=JSON.parse(localStorage.getItem("hesijie_game")||"null")||{...initial};const $=id=>document.getElementById(id);
-function fmt(n){return "¥"+Math.round(n).toLocaleString("zh-CN")}
-function render(){$("money").textContent=fmt(state.money);$("cash").textContent=fmt(state.cash);$("car").textContent=state.car?"已拥有":"未购买";$("car").className=state.car?"green":"";localStorage.setItem("hesijie_game",JSON.stringify(state))}
-function toast(t){$("toast").textContent=t;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),1600)}
-function work(){const n=Math.floor(50000+Math.random()*180000);state.money+=n;state.cash+=n;$("profit").textContent="+"+fmt(n);render();toast("经营成功，获得 "+fmt(n))}
-function buyCar(){if(state.car){toast("你的豪车已经在车库里");return}if(state.cash<850000){toast("现金不足，还需要更多资金");return}state.cash-=850000;state.money-=850000;state.car=true;render();toast("豪车已购入，加入你的车库！")}
-function resetGame(){state={...initial};render();$("profit").textContent="+¥86,200";toast("游戏数据已重新开始")}render();
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+const root=document.getElementById("game");
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8fb4d8);
+scene.fog=new THREE.Fog(0x8fb4d8,55,210);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,400);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:"high-performance"});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=false;
+root.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xcfe4ff,0x38402e,2.1));
+const sun=new THREE.DirectionalLight(0xffe7b0,2.3);sun.position.set(40,70,25);scene.add(sun);
+
+const mat=(c,m=0)=>new THREE.MeshStandardMaterial({color:c,metalness:m,roughness:.72});
+const roadMat=mat(0x252a31), grassMat=mat(0x243b2b), sideMat=mat(0x4b4e51), glassMat=new THREE.MeshStandardMaterial({color:0x19364c,metalness:.5,roughness:.2,transparent:true,opacity:.75});
+function box(x,y,z,px,py,pz,material){const g=new THREE.BoxGeometry(x,y,z),o=new THREE.Mesh(g,material);o.position.set(px,py,pz);scene.add(o);return o}
+function road(w,d,x,z){box(w,.12,d,x,.06,z,roadMat);for(let i=-w/2+8;i<w/2;i+=14)box(7,.13,.35,x+i,.08,z,mat(0xe2d29b))}
+box(240,.08,240,0,-.04,0,grassMat);
+road(24,240,0,0);road(240,24,0,0);road(16,140,55,0);road(16,140,-55,0);road(140,16,0,55);road(140,16,0,-55);
+
+for(let gx=-90;gx<=90;gx+=30)for(let gz=-90;gz<=90;gz+=30){
+ if(Math.abs(gx)<18||Math.abs(gz)<18||Math.abs(Math.abs(gx)-55)<9||Math.abs(Math.abs(gz)-55)<9)continue;
+ const h=8+Math.random()*24,w=10+Math.random()*9,d=10+Math.random()*9;
+ const b=box(w,h,d,gx+(Math.random()*5-2.5),h/2,gz+(Math.random()*5-2.5),mat(0x25313e));
+ box(w+.05,.18,d+.05,b.position.x,h+.08,b.position.z,mat(0x111820));
+ for(let y=3;y<h-1;y+=3.2)for(let x=-w/2+1.5;x<w/2-1;x+=3)box(.9,.9,.12,b.position.x+x,y,b.position.z-d/2-.07,mat(0xd9b85e));
+}
+
+function villa(){
+ const x=-65,z=-65;
+ box(32,.5,30,x,.25,z,mat(0x8d765d));box(30,7,26,x,3.7,z,mat(0xd5c9b9));
+ box(33,.5,31,x,7.3,z,mat(0x35383d));
+ box(12,6,.5,x,3.2,z-13.3,glassMat);
+ box(8,5,4,x-10,2.5,z-16,mat(0x292d34));
+ box(8,5,4,x+10,2.5,z-16,mat(0x292d34));
+ const pool=box(10,.25,22,x+21,.12,z,mat(0x1b6c8d)); pool.material.metalness=.1;pool.material.roughness=.15;
+}
+villa();
+
+const trees=[];
+function tree(x,z){box(.7,3,.7,x,1.5,z,mat(0x4b3020));const crown=new THREE.Mesh(new THREE.SphereGeometry(2.7,10,8),mat(0x1c522e));crown.position.set(x,4.4,z);scene.add(crown);trees.push(crown)}
+for(let i=0;i<30;i++){let x=(Math.random()*190-95),z=(Math.random()*190-95);if(Math.abs(x)<15||Math.abs(z)<15)continue;tree(x,z)}
+
+function carMesh(color=0x101216){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.BoxGeometry(5.1,1.05,2.25),mat(color,.65));body.position.y=.8;g.add(body);
+ const cabin=new THREE.Mesh(new THREE.BoxGeometry(2.6,.9,1.9),glassMat);cabin.position.set(-.15,1.5,0);g.add(cabin);
+ for(const z of [-1.02,1.02])for(const x of [-1.65,1.65]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.28,16),mat(0x111111));w.rotation.x=Math.PI/2;w.position.set(x,.48,z);g.add(w)}
+ return g;
+}
+const car=carMesh(0x151a21);car.position.set(28,.1,17);scene.add(car);
+const car2=carMesh(0x9d1820);car2.scale.set(.85,.85,.85);car2.position.set(-28,.1,-20);scene.add(car2);
+
+const npcs=[];
+function npc(name,x,z,shirt){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,1.1,5,10),mat(shirt));body.position.y=1.05;g.add(body);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.43,12,10),mat(0xe7b58d));head.position.y=2.1;g.add(head);
+ const label=document.createElement("div");label.textContent=name;label.style.cssText="position:fixed;transform:translate(-50%,-100%);padding:3px 6px;border-radius:6px;background:#0009;color:#fff;font-size:11px;pointer-events:none;display:none";document.body.appendChild(label);
+ g.position.set(x,0,z);g.userData={name,label,baseX:x,baseZ:z,phase:Math.random()*6.28};scene.add(g);npcs.push(g);
+}
+npc("林雨晴 · 商业顾问",-8,20,0x7b4db0);npc("陈宇 · 豪车管家",30,10,0x263b71);npc("王总 · 地产商",-28,34,0x315f48);npc("苏菲 · 艺术家",45,-35,0xa34d62);
+
+const player=new THREE.Group();
+const pbody=new THREE.Mesh(new THREE.CapsuleGeometry(.55,1.25,6,12),mat(0x151a22));pbody.position.y=1.15;player.add(pbody);
+const phead=new THREE.Mesh(new THREE.SphereGeometry(.47,14,12),mat(0xe8b890));phead.position.y=2.25;player.add(phead);
+player.position.set(0,0,8);scene.add(player);
+
+const keys={};addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+let joyX=0,joyY=0,drag=false;const joy=document.getElementById("joy"),knob=document.getElementById("knob");
+function joyMove(e){const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=e.clientX-cx,y=e.clientY-cy;const m=48,l=Math.hypot(x,y);if(l>m){x*=m/l;y*=m/l}joyX=x/m;joyY=y/m;knob.style.transform=`translate(${x}px,${y}px)`}
+joy.addEventListener("pointerdown",e=>{drag=true;joy.setPointerCapture(e.pointerId);joyMove(e)});joy.addEventListener("pointermove",e=>{if(drag)joyMove(e)});joy.addEventListener("pointerup",()=>{drag=false;joyX=joyY=0;knob.style.transform="translate(0,0)"});
+
+let money=12680000,driving=false;
+const moneyEl=document.getElementById("money");
+function toast(t){const e=document.getElementById("toast");e.textContent=t;e.style.opacity=1;clearTimeout(window.tt);window.tt=setTimeout(()=>e.style.opacity=0,1800)}
+function dist(a,b){return Math.hypot(a.position.x-b.position.x,a.position.z-b.position.z)}
+function nearest(){let best=null,d=1e9;for(const n of npcs){const q=dist(player,n);if(q<d){d=q;best=n}}return {obj:best,d};}
+document.getElementById("interact").onclick=()=>{
+ const n=nearest();if(n.obj&&n.d<6){openPanel(n.obj.userData.name, n.obj.userData.name.includes("雨晴")?"“贺总，今天的公司需要您做一个投资决定。”":"“贺总，欢迎来到您的城市。有什么安排吗？”");return}
+ if(dist(player,car)<7){openPanel("私人豪车","这辆定制豪车属于贺思杰。点击“进入豪车”即可驾驶。");return}
+ toast("靠近人物、豪车或别墅再互动");
+};
+document.getElementById("car").onclick=()=>{
+ if(dist(player,car)<8){driving=!driving;toast(driving?"已进入豪车 · 方向键/摇杆驾驶":"已下车");}
+ else toast("请靠近黑色豪车");
+};
+document.getElementById("house").onclick=()=>{if(Math.hypot(player.position.x+65,player.position.z+65)<28)openPanel("贺思杰私人别墅","城市西北区的私人庄园，拥有泳池、车库和商务会客空间。");else toast("别墅位于西北方向，地图上方是北方");};
+function openPanel(t,txt){document.getElementById("panelTitle").textContent=t;document.getElementById("panelText").textContent=txt;document.getElementById("panel").style.display="block"}
+document.getElementById("closePanel").onclick=()=>document.getElementById("panel").style.display="none";
+document.getElementById("earn").onclick=()=>{money+=100000;moneyEl.textContent="¥"+money.toLocaleString();toast("公司经营成功 +¥100,000")};
+
+let last=performance.now(),time=12;
+function loop(now){
+ const dt=Math.min((now-last)/1000,.05);last=now;
+ let fx=(keys.w?1:0)-(keys.s?1:0)-joyY,rx=(keys.d?1:0)-(keys.a?1:0)+joyX;
+ const len=Math.hypot(fx,rx)||1;fx/=len;rx/=len;
+ const speed=driving?11:6.5;
+ if(driving){car.position.x+=rx*speed*dt;car.position.z+=fx*speed*dt;player.position.copy(car.position);player.position.y=.1}
+ else {player.position.x+=rx*speed*dt;player.position.z+=fx*speed*dt}
+ player.position.x=Math.max(-112,Math.min(112,player.position.x));player.position.z=Math.max(-112,Math.min(112,player.position.z));
+ if(Math.hypot(fx,rx)>.1)player.rotation.y=Math.atan2(rx,fx);
+ for(const n of npcs){n.position.x=n.userData.baseX+Math.sin(now/1300+n.userData.phase)*2.4;n.position.z=n.userData.baseZ+Math.cos(now/1700+n.userData.phase)*2.4;
+  const v=new THREE.Vector3(n.position.x,n.position.y+3,n.position.z).project(camera);const l=n.userData.label;l.style.left=((v.x+1)/2*innerWidth)+"px";l.style.top=((1-v.y)/2*innerHeight)+"px";l.style.display=(v.z<1&&Math.abs(v.x)<1.2&&Math.abs(v.y)<1.2)?"block":"none";
+ }
+ time=(time+dt*.04)%24;const hh=Math.floor(time),mm=Math.floor((time%1)*60);document.getElementById("time").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+" · 晴";
+ const target=new THREE.Vector3(player.position.x,1.2,player.position.z);const camPos=new THREE.Vector3(player.position.x,5.2,player.position.z+8.8);camera.position.lerp(camPos,.12);camera.lookAt(target);
+ renderer.render(scene,camera);requestAnimationFrame(loop);
+}
+addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7))});
+toast("欢迎来到贺思杰的城市");requestAnimationFrame(loop);
 </script>
-</body></html>
+</body>
+</html>
