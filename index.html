@@ -16,7 +16,7 @@
 .stats strong{display:block;color:#fff;font-size:15px}
 #toast{position:absolute;left:50%;top:19%;transform:translateX(-50%);background:rgba(8,11,18,.88);border:1px solid #f5d27a55;padding:10px 15px;border-radius:999px;font-size:13px;opacity:0;transition:.25s;white-space:nowrap}
 #hint{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);font-size:12px;color:#fff9;background:#0008;padding:7px 11px;border-radius:9px;white-space:nowrap}
-#joy{position:absolute;left:20px;bottom:24px;width:108px;height:108px;border-radius:50%;background:#ffffff10;border:1px solid #ffffff20;pointer-events:auto}
+#joy{position:absolute;left:20px;bottom:24px;width:108px;height:108px;border-radius:50%;background:#ffffff10;border:1px solid #ffffff20;pointer-events:auto}#lookZone{position:absolute;right:0;top:0;width:58%;height:100%;pointer-events:auto;touch-action:none}
 #knob{position:absolute;width:48px;height:48px;left:30px;top:30px;border-radius:50%;background:#ffffff28;border:1px solid #ffffff45;box-shadow:0 4px 15px #0008}
 .actions{position:absolute;right:18px;bottom:25px;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:auto}
 .actions button{border:1px solid #ffffff25;background:#0b0f18cc;color:#fff;border-radius:13px;padding:11px 14px;font-size:12px;backdrop-filter:blur(8px)}
@@ -35,8 +35,8 @@
     <div class="stats"><span>资产</span><strong id="money">¥12,680,000</strong><span id="time">12:00 · 晴</span></div>
   </div>
   <div id="toast"></div>
-  <div id="hint">左侧摇杆移动 · 靠近人物/车辆/别墅可互动</div>
-  <div id="joy"><div id="knob"></div></div>
+  <div id="hint">左侧摇杆移动 · 右侧屏幕滑动转向 · 按钮不会误触</div>
+  <div id="lookZone"></div><div id="joy"><div id="knob"></div></div>
   <div class="actions">
     <button id="interact">互动</button>
     <button id="car" class="gold">进入豪车</button>
@@ -125,7 +125,7 @@ let joyX=0,joyY=0,drag=false,lookDrag=false,lookX=0,lookY=0,camYaw=0,camPitch=0.
 const viewBtn=document.getElementById("view");
 viewBtn.onclick=()=>{firstPerson=!firstPerson;viewBtn.textContent=firstPerson?"第一人称":"第三人称";toast(firstPerson?"已切换第一人称":"已切换第三人称")};
 let lookStartX=0,lookStartY=0;
-renderer.domElement.addEventListener("pointerdown",e=>{if(e.clientX>innerWidth*.42){lookDrag=true;lookStartX=e.clientX;lookStartY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)}});
+const lookZone=document.getElementById("lookZone");\nlookZone.addEventListener("pointerdown",e=>{lookDrag=true;lookStartX=e.clientX;lookStartY=e.clientY;lookZone.setPointerCapture(e.pointerId)});
 renderer.domElement.addEventListener("pointermove",e=>{if(lookDrag){camYaw-=(e.clientX-lookStartX)*0.006;camPitch+=(e.clientY-lookStartY)*0.004;camPitch=Math.max(-0.25,Math.min(0.65,camPitch));lookStartX=e.clientX;lookStartY=e.clientY}});
 renderer.domElement.addEventListener("pointerup",()=>lookDrag=false);
 renderer.domElement.addEventListener("pointercancel",()=>lookDrag=false);
