@@ -1,13 +1,61 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>A股量化研究终端</title><link rel="stylesheet" href="/style.css"></head><body><div class="app">
-<header><div><div class="brand">A股<span>·</span>量化研究终端</div><div class="sub">行情 · 因子 · 资金 · 板块 · 回测 · 风险 · 新闻</div></div><div class="status"><i></i><span id="status">连接中</span><b id="clock">--:--:--</b></div></header>
-<nav><button class="active" data-tab="dashboard">市场首页</button><button data-tab="stocks">个股研究</button><button data-tab="rank">智能选股</button><button data-tab="sectors">板块轮动</button><button data-tab="backtest">策略回测</button><button data-tab="watch">自选监控</button></nav>
-<main>
-<section id="dashboard" class="tab active"><div class="cards"><div><small>市场温度</small><strong id="temp">--</strong><em>涨跌 · 量能 · 强势度</em></div><div><small>上涨 / 下跌</small><strong id="breadth">--</strong><em>样本市场扫描</em></div><div><small>强势标的</small><strong id="strong">--</strong><em>量化分 ≥ 70</em></div><div><small>平均换手</small><strong id="turn">--</strong><em>实时样本</em></div></div>
-<div class="grid"><div class="panel"><div class="title">市场雷达 <span id="updated">--</span></div><div id="radar" class="radar"></div></div><div class="panel"><div class="title">量化诊断</div><div id="diagnosis" class="signals"></div></div></div>
-<div class="panel"><div class="title">A股实时扫描 <input id="search" placeholder="输入名称或代码"><button id="refresh">刷新</button></div><div class="tablewrap"><table><thead><tr><th>代码</th><th>名称</th><th>价格</th><th>涨跌</th><th>成交额</th><th>换手</th><th>量比</th><th>评分</th><th>信号</th></tr></thead><tbody id="tbody"></tbody></table></div></div></section>
-<section id="stocks" class="tab"><div class="panel"><div class="title">个股研究 <span>技术指标 + 量价 + 因子诊断</span></div><div class="searchbar"><input id="stockCode" placeholder="例如 600519"><button id="analyze">开始分析</button></div><div id="stockResult" class="research"></div></div></section>
-<section id="rank" class="tab"><div class="panel"><div class="title">智能选股 <span>价值 + 动量 + 质量 + 资金 + 风险</span></div><div class="filters"><label>最低评分 <input id="minScore" type="range" min="0" max="90" value="60"><b id="minScoreVal">60</b></label><label>最低涨幅 <input id="minChange" type="range" min="-10" max="10" value="0"><b id="minChangeVal">0%</b></label><button id="run">运行扫描</button></div><div id="ranklist" class="ranklist"></div></div></section>
-<section id="sectors" class="tab"><div class="panel"><div class="title">板块轮动模型 <span>结构强弱 + 动量</span></div><div class="sectorcards" id="sectorcards"></div><div class="notice">当前板块强度根据实时股票样本和市场结构计算；完整行业/概念数据可继续接入。</div></div></section>
-<section id="backtest" class="tab"><div class="panel"><div class="title">策略回测实验室 <span>历史K线驱动</span></div><div class="backbox"><label>股票代码<input id="backCode" value="600519"></label><label>初始资金<input id="capital" value="100000"></label><label>策略<select id="strategy"><option>动量突破</option><option>均线趋势</option><option>低波动</option><option>量价共振</option></select></label><button id="backrun">运行回测</button></div><div id="backresult" class="backresult"></div><div id="backcurve" class="curve"></div><div class="notice">回测为研究工具，不构成投资建议；结果会受历史区间、复权、交易成本和流动性约束影响。</div></div></section>
-<section id="watch" class="tab"><div class="panel"><div class="title">自选监控 <span>浏览器本地保存</span></div><div class="add"><input id="codeInput" placeholder="输入6位代码"><button id="add">加入自选</button></div><div id="watchlist"></div></div></section>
-</main><footer>研究工具 · 不构成投资建议 · 数据可能存在延迟</footer></div><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0a0d14">
+<title>富豪贺思杰｜财富人生</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#070a10;color:#f5f7fb;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:hidden}
+header{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:#0b0f18;border-bottom:1px solid #242b38;position:sticky;top:0;z-index:10}
+.brand{font-weight:800;font-size:19px}.gold{color:#e2bb67}.muted{color:#8e9aaa;font-size:13px}
+.wrap{max-width:1100px;margin:auto;padding:14px}
+.hero{border:1px solid #2b303b;border-radius:20px;padding:22px;background:radial-gradient(circle at 85% 10%,#59452255,transparent 32%),linear-gradient(145deg,#121925,#0d121b);box-shadow:0 15px 40px #0005}
+.tag{font-size:11px;letter-spacing:3px;color:#dcb768}.hero h1{font-size:34px;margin:8px 0}.hero p{color:#9aa6b6;line-height:1.6;margin:8px 0}.money{font-size:31px;font-weight:900;color:#f0d27e;margin:16px 0 4px}
+button{border:0;border-radius:10px;padding:11px 16px;font-weight:800;cursor:pointer}.primary{background:#e0b85e;color:#171108}.secondary{background:#1b2432;color:#e7edf6;border:1px solid #303a49}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.card{background:#101620;border:1px solid #252d3a;border-radius:15px;padding:15px}.card small{color:#8e9aaa}.card b{display:block;font-size:20px;margin-top:7px}
+.main{display:grid;grid-template-columns:1.35fr .9fr;gap:12px;margin-top:12px}
+.barbox{height:180px;display:flex;align-items:end;gap:10px;padding-top:12px}.bar{flex:1;background:linear-gradient(#e3bd68,#755722);border-radius:8px 8px 2px 2px;min-height:20px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #232b37}.row:last-child{border-bottom:0}
+.green{color:#5de0a2}.red{color:#ff7b87}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:#161e2b;border:1px solid #374254;padding:11px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:30}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media(max-width:760px){header{height:56px}.brand{font-size:17px}.wrap{padding:10px}.hero{padding:18px}.hero h1{font-size:28px}.grid{grid-template-columns:repeat(2,1fr)}.main{grid-template-columns:1fr}.card b{font-size:18px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="gold">贺思杰</span> · 富豪人生</div><div class="muted">财富模拟世界</div></header>
+<div class="wrap">
+<section class="hero">
+<div class="tag">WEALTH · LIFE · EMPIRE</div>
+<h1>打造属于贺思杰的商业帝国</h1>
+<p>经营公司、投资项目、购买豪宅豪车，不断扩大你的财富版图。</p>
+<div class="money" id="money">¥ 12,680,000</div>
+<div class="muted">当前总资产 · 本地模拟存档</div>
+<div class="actions">
+<button class="primary" onclick="work()">开始经营</button>
+<button class="secondary" onclick="buyCar()">购买豪车</button>
+<button class="secondary" onclick="resetGame()">重新开始</button>
+</div>
+</section>
+<section class="grid">
+<div class="card"><small>现金</small><b id="cash">¥2,680,000</b></div>
+<div class="card"><small>公司估值</small><b>¥8,200,000</b></div>
+<div class="card"><small>投资资产</small><b>¥1,350,000</b></div>
+<div class="card"><small>今日收益</small><b class="green" id="profit">+¥86,200</b></div>
+</section>
+<section class="main">
+<div class="card"><h2>财富增长</h2><div class="barbox"><div class="bar" style="height:30%"></div><div class="bar" style="height:43%"></div><div class="bar" style="height:58%"></div><div class="bar" style="height:74%"></div><div class="bar" style="height:90%"></div></div><div class="row"><span>第一阶段</span><span>¥1.2M</span></div><div class="row"><span>第二阶段</span><span>¥3.8M</span></div><div class="row"><span>第三阶段</span><span>¥7.6M</span></div></div>
+<div class="card"><h2>我的资产</h2><div class="row"><span>🏢 公司</span><span class="green">¥8.2M</span></div><div class="row"><span>🏠 豪宅</span><span>¥1.6M</span></div><div class="row"><span>🚗 豪车</span><span id="car">未购买</span></div><div class="row"><span>📈 投资</span><span>¥1.35M</span></div></div>
+</section></div><div class="toast" id="toast"></div>
+<script>
+const initial={money:12680000,cash:2680000,car:false};let state=JSON.parse(localStorage.getItem("hesijie_game")||"null")||{...initial};const $=id=>document.getElementById(id);
+function fmt(n){return "¥"+Math.round(n).toLocaleString("zh-CN")}
+function render(){$("money").textContent=fmt(state.money);$("cash").textContent=fmt(state.cash);$("car").textContent=state.car?"已拥有":"未购买";$("car").className=state.car?"green":"";localStorage.setItem("hesijie_game",JSON.stringify(state))}
+function toast(t){$("toast").textContent=t;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),1600)}
+function work(){const n=Math.floor(50000+Math.random()*180000);state.money+=n;state.cash+=n;$("profit").textContent="+"+fmt(n);render();toast("经营成功，获得 "+fmt(n))}
+function buyCar(){if(state.car){toast("你的豪车已经在车库里");return}if(state.cash<850000){toast("现金不足，还需要更多资金");return}state.cash-=850000;state.money-=850000;state.car=true;render();toast("豪车已购入，加入你的车库！")}
+function resetGame(){state={...initial};render();$("profit").textContent="+¥86,200";toast("游戏数据已重新开始")}render();
+</script>
+</body></html>
