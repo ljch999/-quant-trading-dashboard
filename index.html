@@ -16,8 +16,8 @@
 .stats strong{display:block;color:#fff;font-size:15px}
 #toast{position:absolute;left:50%;top:19%;transform:translateX(-50%);background:rgba(8,11,18,.88);border:1px solid #f5d27a55;padding:10px 15px;border-radius:999px;font-size:13px;opacity:0;transition:.25s;white-space:nowrap}
 #hint{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);font-size:12px;color:#fff9;background:#0008;padding:7px 11px;border-radius:9px;white-space:nowrap}
-#joy{position:absolute;left:20px;bottom:24px;width:108px;height:108px;border-radius:50%;background:#ffffff10;border:1px solid #ffffff20;pointer-events:auto}#lookZone{position:absolute;right:0;top:0;width:58%;height:100%;pointer-events:auto;touch-action:none}
-#knob{position:absolute;width:48px;height:48px;left:30px;top:30px;border-radius:50%;background:#ffffff28;border:1px solid #ffffff45;box-shadow:0 4px 15px #0008}
+#joy{position:absolute;left:18px;bottom:22px;width:122px;height:122px;border-radius:50%;background:#ffffff10;border:1px solid #ffffff20;pointer-events:auto}
+#knob{position:absolute;width:54px;height:54px;left:34px;top:34px;border-radius:50%;background:#ffffff28;border:1px solid #ffffff45;box-shadow:0 4px 15px #0008}
 .actions{position:absolute;right:18px;bottom:25px;display:flex;flex-direction:column;gap:10px;align-items:flex-end;pointer-events:auto}
 .actions button{border:1px solid #ffffff25;background:#0b0f18cc;color:#fff;border-radius:13px;padding:11px 14px;font-size:12px;backdrop-filter:blur(8px)}
 .actions button.gold{background:#b88a2b;color:#fff;border-color:#f5d27a}
@@ -31,16 +31,16 @@
 <div id="game"></div>
 <div id="hud">
   <div class="top">
-    <div class="brand"><b>贺思杰 · 富豪人生</b><span>开放城市 · 3D体验版 · v2</span></div>
+    <div class="brand"><b>贺思杰 · 富豪人生</b><span>开放城市 · 3D体验版</span></div>
     <div class="stats"><span>资产</span><strong id="money">¥12,680,000</strong><span id="time">12:00 · 晴</span></div>
   </div>
   <div id="toast"></div>
-  <div id="hint">左侧摇杆移动 · 右侧屏幕滑动转向 · 按钮不会误触</div>
-  <div id="lookZone"></div><div id="joy"><div id="knob"></div></div>
+  <div id="hint">左侧摇杆移动 · 靠近人物/车辆/别墅可互动</div>
+  <div id="joy"><div id="knob"></div></div>
   <div class="actions">
     <button id="interact">互动</button>
     <button id="car" class="gold">进入豪车</button>
-    <button id="house">我的别墅</button><button id="map">城市地图</button><button id="view">第三人称</button>
+    <button id="house">我的别墅</button>
   </div>
   <div id="panel">
     <h2 id="panelTitle">贺思杰的城市</h2>
@@ -121,14 +121,7 @@ const phead=new THREE.Mesh(new THREE.SphereGeometry(.47,14,12),mat(0xe8b890));ph
 player.position.set(0,0,8);scene.add(player);
 
 const keys={};addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
-let joyX=0,joyY=0,drag=false,lookDrag=false,lookX=0,lookY=0,camYaw=0,camPitch=0.18,firstPerson=false;const joy=document.getElementById("joy"),knob=document.getElementById("knob");
-const viewBtn=document.getElementById("view");
-viewBtn.onclick=()=>{firstPerson=!firstPerson;viewBtn.textContent=firstPerson?"第一人称":"第三人称";toast(firstPerson?"已切换第一人称":"已切换第三人称")};
-let lookStartX=0,lookStartY=0;
-const lookZone=document.getElementById("lookZone");\nlookZone.addEventListener("pointerdown",e=>{lookDrag=true;lookStartX=e.clientX;lookStartY=e.clientY;lookZone.setPointerCapture(e.pointerId)});
-renderer.domElement.addEventListener("pointermove",e=>{if(lookDrag){camYaw-=(e.clientX-lookStartX)*0.006;camPitch+=(e.clientY-lookStartY)*0.004;camPitch=Math.max(-0.25,Math.min(0.65,camPitch));lookStartX=e.clientX;lookStartY=e.clientY}});
-renderer.domElement.addEventListener("pointerup",()=>lookDrag=false);
-renderer.domElement.addEventListener("pointercancel",()=>lookDrag=false);
+let joyX=0,joyY=0,drag=false;const joy=document.getElementById("joy"),knob=document.getElementById("knob");
 function joyMove(e){const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let x=e.clientX-cx,y=e.clientY-cy;const m=48,l=Math.hypot(x,y);if(l>m){x*=m/l;y*=m/l}joyX=x/m;joyY=y/m;knob.style.transform=`translate(${x}px,${y}px)`}
 joy.addEventListener("pointerdown",e=>{drag=true;joy.setPointerCapture(e.pointerId);joyMove(e)});joy.addEventListener("pointermove",e=>{if(drag)joyMove(e)});joy.addEventListener("pointerup",()=>{drag=false;joyX=joyY=0;knob.style.transform="translate(0,0)"});
 
@@ -146,7 +139,6 @@ document.getElementById("car").onclick=()=>{
  if(dist(player,car)<8){driving=!driving;toast(driving?"已进入豪车 · 方向键/摇杆驾驶":"已下车");}
  else toast("请靠近黑色豪车");
 };
-document.getElementById("map").onclick=()=>{openPanel("城市地图","中央商务区 · 豪宅区 · 私人别墅区 · 豪车大道 · 艺术街区");};
 document.getElementById("house").onclick=()=>{if(Math.hypot(player.position.x+65,player.position.z+65)<28)openPanel("贺思杰私人别墅","城市西北区的私人庄园，拥有泳池、车库和商务会客空间。");else toast("别墅位于西北方向，地图上方是北方");};
 function openPanel(t,txt){document.getElementById("panelTitle").textContent=t;document.getElementById("panelText").textContent=txt;document.getElementById("panel").style.display="block"}
 document.getElementById("closePanel").onclick=()=>document.getElementById("panel").style.display="none";
@@ -161,15 +153,12 @@ function loop(now){
  if(driving){car.position.x+=rx*speed*dt;car.position.z+=fx*speed*dt;player.position.copy(car.position);player.position.y=.1}
  else {player.position.x+=rx*speed*dt;player.position.z+=fx*speed*dt}
  player.position.x=Math.max(-112,Math.min(112,player.position.x));player.position.z=Math.max(-112,Math.min(112,player.position.z));
- if(Math.hypot(inputF,inputR)>.1){player.rotation.y=Math.atan2(rx,fx);camYaw=player.rotation.y;}
+ if(Math.hypot(fx,rx)>.1)player.rotation.y=Math.atan2(rx,fx);
  for(const n of npcs){n.position.x=n.userData.baseX+Math.sin(now/1300+n.userData.phase)*2.4;n.position.z=n.userData.baseZ+Math.cos(now/1700+n.userData.phase)*2.4;
   const v=new THREE.Vector3(n.position.x,n.position.y+3,n.position.z).project(camera);const l=n.userData.label;l.style.left=((v.x+1)/2*innerWidth)+"px";l.style.top=((1-v.y)/2*innerHeight)+"px";l.style.display=(v.z<1&&Math.abs(v.x)<1.2&&Math.abs(v.y)<1.2)?"block":"none";
  }
  time=(time+dt*.04)%24;const hh=Math.floor(time),mm=Math.floor((time%1)*60);document.getElementById("time").textContent=String(hh).padStart(2,"0")+":"+String(mm).padStart(2,"0")+" · 晴";
- const target=new THREE.Vector3(player.position.x,firstPerson?1.75:1.25,player.position.z);
-const distCam=firstPerson?0.15:8.8; const camH=firstPerson?1.75:5.2;
-const camPos=new THREE.Vector3(player.position.x-Math.sin(camYaw)*distCam,camH+Math.sin(camPitch)*3,player.position.z-Math.cos(camYaw)*distCam);
-if(firstPerson){camera.position.lerp(new THREE.Vector3(player.position.x,1.75,player.position.z),.25);camera.lookAt(new THREE.Vector3(player.position.x+Math.sin(camYaw),1.7+camPitch*2,player.position.z+Math.cos(camYaw)))}else{camera.position.lerp(camPos,.12);camera.lookAt(new THREE.Vector3(player.position.x+Math.sin(camYaw)*4,1.25+camPitch*2,player.position.z+Math.cos(camYaw)*4))}
+ const target=new THREE.Vector3(player.position.x,1.2,player.position.z);const camPos=new THREE.Vector3(player.position.x,5.2,player.position.z+8.8);camera.position.lerp(camPos,.12);camera.lookAt(target);
  renderer.render(scene,camera);requestAnimationFrame(loop);
 }
 addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7))});
