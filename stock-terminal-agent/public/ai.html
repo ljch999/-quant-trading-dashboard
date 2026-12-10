@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05080d"><title>佳成 AI 助手</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="top"><div class="brand"><div class="logo">AI</div><div><b>佳成 AI 助手</b><small>REAL-TIME QUANT · CONVERSATIONAL AI</small></div></div><div class="head-right"><a href="/" style="color:#39e58c;text-decoration:none;font-size:9px">← 返回交易页</a></div></header>
+<main>
+<section class="panel">
+ <div class="section-title"><div><b>AI 独立对话</b><small>可以像聊天一样提问：行情、策略、代码、量化、风险、项目功能等</small></div><span id="aiStatus">● 在线</span></div>
+ <div id="chat" class="chat-box"></div>
+ <div class="chat-tools"><button id="clearChat">清空</button></div>
+ <div class="chat-input"><textarea id="question" rows="3" placeholder="例如：现在 BTC 适合做多还是做空？为什么？"></textarea><button id="send" class="primary">发送</button></div>
+ <div class="chat-hint">AI 会结合当前交易系统提供的信息回答；交易建议仅作分析参考，不保证盈利。</div>
+</section>
+</main>
+<script src="ai-chat.js"></script>
+</body></html>
