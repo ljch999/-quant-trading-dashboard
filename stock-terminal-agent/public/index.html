@@ -1,68 +1,41 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>ETH 实时分析</title>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gate ETH 全指标分析</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#07111f;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-header{padding:18px;border-bottom:1px solid #1d3048;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#07111f;z-index:5}
-h1{font-size:21px;margin:0}.muted{color:#91a6bf;font-size:12px}.wrap{max-width:1100px;margin:auto;padding:14px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.card{background:#0c192a;border:1px solid #1d3048;border-radius:15px;padding:15px;margin-bottom:12px}.label{color:#91a6bf;font-size:12px}.value{font-size:26px;font-weight:800;margin-top:6px}.small{font-size:15px}.up{color:#55d994}.down{color:#ff7272}.neutral{color:#d9e2ef}
-.hero{display:grid;grid-template-columns:1.3fr .7fr;gap:10px}.signal{font-size:22px;font-weight:800}.bar{height:10px;background:#16263a;border-radius:99px;overflow:hidden;margin:9px 0}.fill{height:100%;width:0;background:#55d994}.table{width:100%;border-collapse:collapse;font-size:13px}.table td{padding:9px 5px;border-bottom:1px solid #1b2b40}.right{text-align:right}.section{font-size:15px;font-weight:800;margin-bottom:10px}.list{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tag{display:inline-block;padding:5px 8px;border-radius:8px;background:#13253b;margin:2px;font-size:12px}
-@media(max-width:720px){.grid{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.list{grid-template-columns:1fr}.value{font-size:22px}}
-button{touch-action:manipulation}
-</style></head>
-<body>
-<header><h1>Ξ ETH 实时分析</h1><span id="status" class="muted">连接中…</span></header>
-<main class="wrap">
-<div class="hero">
-<div class="card"><div class="label">ETH / USDT</div><div id="price" class="value">--</div><div id="change" class="small">24h --</div><div class="muted" style="margin-top:10px">Gate 市场数据 · 每 3 秒更新</div></div>
-<div class="card"><div class="label">综合判断</div><div id="signal" class="signal">分析中…</div><div class="bar"><div id="scorebar" class="fill"></div></div><div id="score" class="muted">--</div></div>
-</div>
-<div class="grid">
-<div class="card"><div class="label">RSI(14)</div><div id="rsi" class="value small">--</div><div id="rsiText" class="muted">--</div></div>
-<div class="card"><div class="label">EMA20</div><div id="ema20" class="value small">--</div><div class="muted">短线趋势</div></div>
-<div class="card"><div class="label">EMA50</div><div id="ema50" class="value small">--</div><div class="muted">中线趋势</div></div>
-<div class="card"><div class="label">24h 成交量</div><div id="volume" class="value small">--</div><div class="muted">ETH</div></div>
-</div>
-<div class="card"><div class="section">关键价格</div><div class="list">
-<div><div class="label">支撑位</div><div id="support" class="value small">--</div></div>
-<div><div class="label">压力位</div><div id="resistance" class="value small">--</div></div>
-<div><div class="label">24h 最高</div><div id="high" class="value small">--</div></div>
-<div><div class="label">24h 最低</div><div id="low" class="value small">--</div></div>
-</div></div>
-<div class="card"><div class="section">市场分析</div><p id="analysis" class="muted">正在获取数据…</p><div id="tags"></div></div>
-<div class="card"><div class="section">资金费率</div><table class="table"><tbody>
-<tr><td>当前资金费率</td><td id="funding" class="right">--</td></tr>
-<tr><td>下次结算</td><td id="nextFunding" class="right">--</td></tr>
-<tr><td>合约标记价</td><td id="mark" class="right">--</td></tr>
-</tbody></table></div>
-<div class="card"><div class="section">风险提示</div><div class="muted">这是行情与技术指标分析，不是收益保证，也不构成投资建议。ETH 波动剧烈，信号应结合自己的仓位、止损和市场环境判断。</div></div>
-</main>
+*{box-sizing:border-box}body{margin:0;background:#07111f;color:#edf4ff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.wrap{max-width:1250px;margin:auto;padding:14px}header{position:sticky;top:0;z-index:10;background:#07111fee;border-bottom:1px solid #1b3049;padding:14px 18px;display:flex;justify-content:space-between;align-items:center}h1{font-size:21px;margin:0}.muted,.label{color:#8fa6bf;font-size:12px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.card{background:#0c192a;border:1px solid #1c3048;border-radius:14px;padding:14px;margin-bottom:12px}.value{font-size:24px;font-weight:800;margin-top:5px}.small{font-size:14px}.up{color:#55d994}.down{color:#ff7474}.neu{color:#d9e2ef}.hero{display:grid;grid-template-columns:1.5fr .8fr;gap:10px}.signal{font-size:25px;font-weight:900}.bar{height:9px;background:#18283b;border-radius:9px;overflow:hidden;margin-top:9px}.fill{height:100%;width:50%;background:#55d994}.tabs{display:flex;gap:7px;overflow:auto;margin-bottom:10px}.tab{border:1px solid #29415e;background:#0b1726;color:#dce8f6;padding:9px 13px;border-radius:10px;white-space:nowrap;cursor:pointer}.tab.active{background:#1a3655}.table{width:100%;border-collapse:collapse}.table td,.table th{padding:8px;border-bottom:1px solid #1b3047;text-align:left;font-size:13px}.pill{display:inline-block;padding:3px 8px;border-radius:99px;background:#16273a}.section{font-size:16px;font-weight:800;margin:4px 0 12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.kbox{height:300px;overflow:auto}.krow{display:grid;grid-template-columns:80px repeat(5,1fr);gap:5px;padding:6px 0;border-bottom:1px solid #16283d;font-size:11px}.footer{color:#7289a2;font-size:11px;text-align:center;padding:18px}.good{color:#55d994}.bad{color:#ff7474}@media(max-width:800px){.grid{grid-template-columns:repeat(2,1fr)}.hero,.two{grid-template-columns:1fr}.value{font-size:20px}header{padding:12px}.wrap{padding:10px}}
+</style></head><body><header><div><h1>Ξ Gate.io ETH 全指标分析</h1><div class="muted">ETH/USDT · 现货 + USDT 永续 · 公开市场数据</div></div><div id="status" class="muted">连接中…</div></header>
+<main class="wrap"><div class="hero"><div class="card"><div class="label">ETH/USDT 最新价</div><div id="price" class="value">--</div><div id="change" class="small">--</div><div id="levels" class="muted" style="margin-top:8px">支撑 -- · 压力 --</div></div><div class="card"><div class="label">综合多空评分</div><div id="signal" class="signal">--</div><div class="bar"><div id="fill" class="fill"></div></div><div id="score" class="muted">--</div></div></div>
+<div id="ticker" class="grid"></div>
+<div class="card"><div class="section">K线周期</div><div id="tabs" class="tabs"></div><div id="kmeta" class="muted"></div><div id="krows" class="kbox" style="margin-top:8px"></div></div>
+<div class="card"><div class="section">趋势指标</div><div id="trend"></div></div>
+<div class="two"><div class="card"><div class="section">动量指标</div><div id="momentum"></div></div><div class="card"><div class="section">波动指标</div><div id="volatility"></div></div></div>
+<div class="two"><div class="card"><div class="section">成交量指标</div><div id="volume"></div></div><div class="card"><div class="section">资金 / 持仓</div><div id="funds"></div></div></div>
+<div class="two"><div class="card"><div class="section">盘口深度</div><div id="book"></div></div><div class="card"><div class="section">多周期结论</div><div id="multi"></div></div></div>
+<div class="footer">数据来自 Gate.io 公开市场接口；指标用于行情分析，不构成投资建议。页面约 5 秒刷新一次。</div></main>
 <script>
-const $=id=>document.getElementById(id);
-const fmt=n=>Number.isFinite(Number(n))?Number(n).toLocaleString("en-US",{maximumFractionDigits:2}):"--";
-const cls=v=>v>0?"up":v<0?"down":"neutral";
-async function load(){
- try{
-  const r=await fetch("/api/eth-analysis",{cache:"no-store"}),d=await r.json();
-  if(!r.ok)throw Error(d.error||"请求失败");
-  $("status").textContent="实时连接正常 · "+new Date(d.updatedAt).toLocaleTimeString();
-  $("price").textContent="$"+fmt(d.price);
-  $("change").textContent="24h "+(d.change24h>=0?"+":"")+d.change24h.toFixed(2)+"%";
-  $("change").className="small "+cls(d.change24h);
-  $("signal").textContent=d.signal.label;$("signal").className="signal "+cls(d.signal.score);
-  $("scorebar").style.width=Math.max(0,Math.min(100,(d.signal.score+100)/2))+"%";
-  $("score").textContent="综合评分 "+d.signal.score+" / 100";
-  $("rsi").textContent=d.rsi.toFixed(1);$("rsiText").textContent=d.rsi>=70?"偏超买":d.rsi<=30?"偏超卖":"中性区间";
-  $("ema20").textContent="$"+fmt(d.ema20);$("ema50").textContent="$"+fmt(d.ema50);
-  $("volume").textContent=fmt(d.volume24h);
-  $("support").textContent="$"+fmt(d.support);$("resistance").textContent="$"+fmt(d.resistance);
-  $("high").textContent="$"+fmt(d.high24h);$("low").textContent="$"+fmt(d.low24h);
-  $("analysis").textContent=d.analysis;
-  $("tags").innerHTML=d.tags.map(x=>'<span class="tag">'+x+'</span>').join("");
-  $("funding").textContent=(d.fundingRate*100).toFixed(4)+"%";
-  $("nextFunding").textContent=d.nextFunding?new Date(d.nextFunding).toLocaleString():"--";
-  $("mark").textContent="$"+fmt(d.markPrice);
- }catch(e){$("status").textContent="数据异常";$("status").className="muted down";$("analysis").textContent=e.message}
+let data=null,tf="15m";
+const $=id=>document.getElementById(id),fmt=(x,d=2)=>Number.isFinite(Number(x))?Number(x).toLocaleString("en-US",{maximumFractionDigits:d}):"--";
+const pct=x=>Number.isFinite(Number(x))?(Number(x)*100).toFixed(4)+"%":"--";
+function cls(v){return v>0?"up":v<0?"down":"neu"}
+function row(name,val,status=""){return "<tr><td>"+name+"</td><td>"+val+"</td><td>"+status+"</td></tr>"}
+function table(rows){return '<table class="table"><tbody>'+rows.join("")+"</tbody></table>"}
+function status(v,hi=0){return '<span class="pill '+cls(v-hi)+'">'+(v>hi?"偏多":v<hi?"偏空":"中性")+"</span>"}
+function render(){
+ const f=data.frames[tf],i=f.ind;
+ $("price").textContent=fmt(data.price,2);$("change").innerHTML='<span class="'+cls(data.spot.change24)+'">'+fmt(data.spot.change24,3)+"%</span> 24h";
+ $("levels").textContent="支撑 "+fmt(data.levels.support,2)+" · 压力 "+fmt(data.levels.resistance,2);
+ $("signal").textContent=data.composite.label;$("score").textContent="综合评分 "+fmt(data.composite.score,1)+"/100";$("fill").style.width=Math.max(3,Math.min(100,(data.composite.score+100)/2))+"%";
+ $("status").textContent="Gate.io 已连接 · "+new Date(data.ts).toLocaleTimeString();
+ $("ticker").innerHTML=[["24h最高",fmt(data.spot.high24,2)],["24h最低",fmt(data.spot.low24,2)],["永续标记价",fmt(data.futures.mark,2)],["指数价",fmt(data.futures.index,2)],["资金费率",pct(data.futures.funding)],["未平仓量",fmt(data.stats.openInterest,2)],["最大杠杆",fmt(data.contract.leverageMax,0)+"x"],["现货成交量",fmt(data.spot.volume24,2)]].map(x=>'<div class="card"><div class="label">'+x[0]+'</div><div class="value small">'+x[1]+"</div></div>").join("");
+ $("tabs").innerHTML=["1m","5m","15m","30m","1h","4h","1d"].map(x=>'<button class="tab '+(x===tf?"active":"")+'" onclick="tf=\''+x+'\';render()">'+x+"</button>").join("");
+ $("kmeta").textContent=tf+" · "+f.candles.length+" 根K线";
+ const ks=f.candles.slice(-40).reverse();$("krows").innerHTML='<div class="krow"><b>时间</b><b>开</b><b>高</b><b>低</b><b>收</b><b>量</b></div>'+ks.map(x=>'<div class="krow"><span>'+new Date(x.t*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"</span><span>"+fmt(x.o,2)+"</span><span>"+fmt(x.h,2)+"</span><span>"+fmt(x.l,2)+"</span><span class='"+cls(x.c-x.o)+"'>"+fmt(x.c,2)+"</span><span>"+fmt(x.v,2)+"</span></div>").join("");
+ $("trend").innerHTML=table([row("SMA20",fmt(i.sma20,2),status(data.price-i.sma20)),row("SMA50",fmt(i.sma50,2),status(data.price-i.sma50)),row("SMA200",fmt(i.sma200,2),status(data.price-i.sma200)),row("EMA9",fmt(i.ema9,2),status(data.price-i.ema9)),row("EMA20",fmt(i.ema20,2),status(data.price-i.ema20)),row("EMA50",fmt(i.ema50,2),status(data.price-i.ema50)),row("EMA200",fmt(i.ema200,2),status(data.price-i.ema200)),row("MACD",fmt(i.macd.line,4),"Signal "+fmt(i.macd.signal,4)+" / Hist "+fmt(i.macd.hist,4)),row("ADX",fmt(i.adx,2),i.adx>25?(i.plusDI>i.minusDI?"趋势偏多":"趋势偏空"):"趋势弱")]);
+ $("momentum").innerHTML=table([row("RSI(14)",fmt(i.rsi,2),status(i.rsi,50)),row("Stoch RSI",fmt(i.stochRsi,2),status(i.stochRsi,50)),row("KDJ K/D/J",fmt(i.kdj.k,1)+" / "+fmt(i.kdj.d,1)+" / "+fmt(i.kdj.j,1),status(i.kdj.k-i.kdj.d)),row("CCI(20)",fmt(i.cci,2),status(i.cci)),row("ROC(12)",fmt(i.roc,2)+"%",status(i.roc)),row("+DI / -DI",fmt(i.plusDI,2)+" / "+fmt(i.minusDI,2),status(i.plusDI-i.minusDI))]);
+ $("volatility").innerHTML=table([row("ATR(14)",fmt(i.atr,2)),row("标准差(20)",fmt(i.std,2)),row("布林中轨",fmt(i.bb.mid,2)),row("布林上轨",fmt(i.bb.upper,2)),row("布林下轨",fmt(i.bb.lower,2)),row("布林带宽",fmt(i.bb.width,2)+"%")]);
+ $("volume").innerHTML=table([row("VWAP",fmt(i.vwap,2),status(data.price-i.vwap)),row("OBV",fmt(i.obv,0)),row("24h成交量",fmt(data.spot.volume24,2)),row("K线最新量",fmt(f.candles.at(-1)?.v,2))]);
+ $("funds").innerHTML=table([row("资金费率",pct(data.futures.funding),data.futures.funding>0?"多头付费":data.futures.funding<0?"空头付费":"中性"),row("下次资金时间",data.futures.nextFunding?new Date(data.futures.nextFunding*1000).toLocaleString():"--"),row("未平仓量",fmt(data.stats.openInterest,2)),row("未平仓价值",fmt(data.stats.openInterestUsd,2)),row("大户多空比",fmt(data.stats.topLsrSize,3)),row("账户多空比",fmt(data.stats.topLsrAccount,3)),row("多头账户",fmt(data.stats.longUsers,0)),row("空头账户",fmt(data.stats.shortUsers,0))]);
+ $("book").innerHTML=table([row("现货买盘量",fmt(data.book.spotBid,2)),row("现货卖盘量",fmt(data.book.spotAsk,2)),row("现货盘口失衡",fmt(data.book.spotImbalance,2)+"%",status(data.book.spotImbalance)),row("合约盘口失衡",fmt(data.book.futImbalance,2)+"%",status(data.book.futImbalance)),row("标记价/现货",fmt(data.futures.mark,2)+" / "+fmt(data.price,2)),row("最大下单单位",fmt(data.contract.minOrder,1))]);
+ $("multi").innerHTML=table(["5m","15m","1h","4h","1d"].map(x=>row(x,data.frames[x].ind.score>0?"偏多":data.frames[x].ind.score<0?"偏空":"中性",fmt(data.frames[x].ind.score/data.frames[x].ind.maxScore*100,1)+"/100"));
 }
-load();setInterval(load,3000);
+async function load(){try{const r=await fetch("/api/eth-analysis",{cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error||"API错误");data=d;render()}catch(e){$("status").textContent="数据暂时不可用";console.error(e)}}
+load();setInterval(load,5000);
 </script></body></html>
