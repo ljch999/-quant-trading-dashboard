@@ -31,7 +31,7 @@
 <div id="game"></div>
 <div id="hud">
   <div class="top">
-    <div class="brand"><b>贺思杰 · 富豪人生</b><span>开放城市 · 3D体验版</span></div>
+    <div class="brand"><b>贺思杰 · 富豪人生</b><span>开放城市 · 3D体验版 · v2</span></div>
     <div class="stats"><span>资产</span><strong id="money">¥12,680,000</strong><span id="time">12:00 · 晴</span></div>
   </div>
   <div id="toast"></div>
@@ -40,7 +40,7 @@
   <div class="actions">
     <button id="interact">互动</button>
     <button id="car" class="gold">进入豪车</button>
-    <button id="house">我的别墅</button>
+    <button id="house">我的别墅</button><button id="map">城市地图</button>
   </div>
   <div id="panel">
     <h2 id="panelTitle">贺思杰的城市</h2>
@@ -139,6 +139,7 @@ document.getElementById("car").onclick=()=>{
  if(dist(player,car)<8){driving=!driving;toast(driving?"已进入豪车 · 方向键/摇杆驾驶":"已下车");}
  else toast("请靠近黑色豪车");
 };
+document.getElementById("map").onclick=()=>{openPanel("城市地图","中央商务区 · 豪宅区 · 私人别墅区 · 豪车大道 · 艺术街区");};
 document.getElementById("house").onclick=()=>{if(Math.hypot(player.position.x+65,player.position.z+65)<28)openPanel("贺思杰私人别墅","城市西北区的私人庄园，拥有泳池、车库和商务会客空间。");else toast("别墅位于西北方向，地图上方是北方");};
 function openPanel(t,txt){document.getElementById("panelTitle").textContent=t;document.getElementById("panelText").textContent=txt;document.getElementById("panel").style.display="block"}
 document.getElementById("closePanel").onclick=()=>document.getElementById("panel").style.display="none";
