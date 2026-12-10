@@ -17,6 +17,7 @@ const futuresMarketCache=new Map();
 let wsStarted=false, fastScanTimer=null;
 const openingPairs=new Set();
 const LIVE_TRADING=String(process.env.LIVE_TRADING||"false").toLowerCase()==="true";
+const FUTURES_LEVERAGE=1;
 
 let state={
   enabled:false,
@@ -181,6 +182,11 @@ async function scan(){
     return state.opportunities;
   }finally{state.scanning=false}
 }
+async function setFuturesLeverage(contract){
+  if(FUTURES_LEVERAGE!==1) throw new Error("杠杆配置异常：必须为1x");
+  const query="leverage=1";
+  return gate("POST",`/futures/usdt/positions/${encodeURIComponent(contract)}/leverage`,{query,auth:true});
+}
 async function placeFundingArb(o){
   if(!state.enabled) throw new Error("自动套利已关闭");
   const c=creds(); if(!c.key||!c.secret)throw new Error("Gate API 未连接");
@@ -196,6 +202,8 @@ async function placeFundingArb(o){
   const notional=Math.max(5,capitalPerSide/Math.max(1,state.config.maxConcurrent));
   if(notional<=0)throw new Error("现货或合约可用资金不足");
   const contract=o.pair;
+  // Force the futures position to 1x isolated leverage before opening the hedge.
+  await setFuturesLeverage(contract);
   const multiplier=Math.abs(n(o.quantoMultiplier)||1);
   const rawSize=notional/(Math.max(1,n(o.futBid))*multiplier);
   const minSize=Math.max(0,n(o.orderSizeMin));
