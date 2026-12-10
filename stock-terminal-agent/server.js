@@ -39,7 +39,8 @@ function sign(method,path,query="",body=""){
   const {secret}=creds();
   const ts=Math.floor(Date.now()/1000).toString();
   const bodyHash=crypto.createHash("sha512").update(body).digest("hex");
-  const msg=[method.toUpperCase(),PREFIX+path,query,bodyHash,ts].join("\n");
+  const msg=[method.toUpperCase(),PREFIX+path,query,bodyHash,ts].join("
+");
   return {Timestamp:ts,KEY:creds().key,SIGN:crypto.createHmac("sha512",secret).update(msg).digest("hex")};
 }
 async function gate(method,path,{query="",body=null,auth=false}={}){
@@ -185,10 +186,15 @@ async function placeFundingArb(o){
   const c=creds(); if(!c.key||!c.secret)throw new Error("Gate API 未连接");
   if(state.trades.filter(x=>x.status==="OPEN").length>=state.config.maxConcurrent)throw new Error("达到同时持仓上限");
   const bal=await getBalance();
-  const available=n(bal?.spotUsdt);
-  if(available<=0)throw new Error("USDT 可用余额不足");
-  const spotBudget=available*0.50;\n  const futuresBudget=available*0.50;\n  const notional=Math.max(5,Math.min(spotBudget/Math.max(1,state.config.maxConcurrent),futuresBudget/Math.max(1,state.config.maxConcurrent)));
-  if(notional<=0)throw new Error("USDT 可用余额不足");
+  const spotAvailable=n(bal?.spotUsdt);
+  const futuresAvailable=n(bal?.futuresAvailable);
+  const total=n(bal?.total);
+  if(total<=0)throw new Error("总资金不足");
+  const spotBudget=total*0.50;
+  const futuresBudget=total*0.50;
+  const capitalPerSide=Math.min(spotAvailable,spotBudget,futuresAvailable,futuresBudget);
+  const notional=Math.max(5,capitalPerSide/Math.max(1,state.config.maxConcurrent));
+  if(notional<=0)throw new Error("现货或合约可用资金不足");
   const contract=o.pair;
   const multiplier=Math.abs(n(o.quantoMultiplier)||1);
   const rawSize=notional/(Math.max(1,n(o.futBid))*multiplier);
@@ -199,7 +205,7 @@ async function placeFundingArb(o){
   if(maxSize>0) size=Math.min(size,Math.floor(maxSize));
   if(!Number.isFinite(size)||size<=0)throw new Error("资金不足以满足该合约最小下单张数");
   const actualNotional=size*multiplier*Math.max(1,n(o.futBid));
-  if(actualNotional>available*0.9)throw new Error("合约最小下单规模超过安全资金上限");
+  if(actualNotional>spotBudget*0.9||actualNotional>futuresBudget*0.9)throw new Error("下单规模超过50/50资金预算");
   // Positive funding: buy spot with quote USDT + short perpetual.
   // If the second leg fails, immediately unwind the first leg.
   const spot=await gate("POST","/spot/orders",{auth:true,body:{
