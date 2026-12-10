@@ -89,8 +89,7 @@ function fastScan(){
     if(!(next>t&&rate>0&&spotAsk>0&&futBid>0))continue;
     const seconds=Math.max(0,next-t),minutes=seconds/60,spotFee=.001,futFee=n(c.taker_fee_rate)||.00075,multiplier=Math.abs(n(c.quanto_multiplier)||1);
     const minSize=n(c.order_size_min),maxSize=n(c.order_size_max),entrySpread=Math.max(0,(futBid-spotAsk)/spotAsk),netRate=rate-(2*spotFee+2*futFee)-entrySpread;
-    if(netRate<=state.config.minNetRate)continue;
-    rows.push({pair,rate,nextFundingAt:next*1000,secondsToFunding:Math.round(seconds),minutesToFunding:Number(minutes.toFixed(2)),spotAsk,spotBid,futBid,futAsk,basis:(futBid-spotAsk)/spotAsk,estimatedNetRate:netRate,quantoMultiplier:multiplier,orderSizeMin:minSize,orderSizeMax:maxSize,estimatedNetPct:Number((netRate*100).toFixed(4)),score:(minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)});
+    // Keep the best 200 positive-funding candidates visible even when net edge is not yet positive.\n    // The trading worker still requires estimatedNetRate > 0 before placing any order.\n    rows.push({pair,rate,nextFundingAt:next*1000,secondsToFunding:Math.round(seconds),minutesToFunding:Number(minutes.toFixed(2)),spotAsk,spotBid,futBid,futAsk,basis:(futBid-spotAsk)/spotAsk,estimatedNetRate:netRate,quantoMultiplier:multiplier,orderSizeMin:minSize,orderSizeMax:maxSize,estimatedNetPct:Number((netRate*100).toFixed(4)),score:(minutes<=state.config.nearMinutes?100000:0)+netRate*1e6-(minutes*10)});
   }
   rows.sort((a,b)=>b.score-a.score);state.opportunities=rows.slice(0,200);state.lastScan=now();return state.opportunities;
 }
@@ -156,8 +155,7 @@ async function scan(){
       const entrySpread=Math.max(0,(futBid-spotAsk)/spotAsk);
       const roundTripFees=2*spotFee+2*futFee;
       const netRate=rate-roundTripFees-entrySpread;
-      if(netRate<=state.config.minNetRate)continue;
-      rows.push({
+      // Keep candidates visible; auto-trading still requires estimatedNetRate > 0.\n      rows.push({
         pair,rate,nextFundingAt:next*1000,secondsToFunding:Math.round(seconds),
         minutesToFunding:Number(minutes.toFixed(2)),
         spotAsk,spotBid,futBid,futAsk,
