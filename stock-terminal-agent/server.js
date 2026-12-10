@@ -39,8 +39,7 @@ function sign(method,path,query="",body=""){
   const {secret}=creds();
   const ts=Math.floor(Date.now()/1000).toString();
   const bodyHash=crypto.createHash("sha512").update(body).digest("hex");
-  const msg=[method.toUpperCase(),PREFIX+path,query,bodyHash,ts].join("
-");
+  const msg=[method.toUpperCase(),PREFIX+path,query,bodyHash,ts].join("\n");
   return {Timestamp:ts,KEY:creds().key,SIGN:crypto.createHmac("sha512",secret).update(msg).digest("hex")};
 }
 async function gate(method,path,{query="",body=null,auth=false}={}){
