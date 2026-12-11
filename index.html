@@ -1,1 +1,383 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>贺思杰：富豪人生 · 3D城市</title><link rel="stylesheet" href="style.css"></head><body><canvas id="game"></canvas><div id="hud"><div class="title">贺思杰 · 富豪人生 <span>3D</span></div><div>资产 ¥<b id="money">10,000,000</b></div><div class="tip">左下摇杆移动 · 滑动屏幕转向 · 靠近人物/豪车互动</div></div><div id="joystick"><div id="stick"></div></div><div class="actions"><button id="interact">互动</button><button id="car">上车</button></div><div id="toast"></div><script src="app.js"></script></body></html>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gate 量化套利监控</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: #0f1419;
+  color: #e6edf3;
+  line-height: 1.5;
+}
+.header {
+  background: linear-gradient(135deg, #1a2332, #0d1b2a);
+  padding: 20px 24px;
+  border-bottom: 1px solid #30363d;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.header h1 { font-size: 1.6rem; color: #58a6ff; }
+.header .status { font-size: 0.9rem; color: #8b949e; }
+.header .status.online { color: #3fb950; }
+.warning {
+  background: #3d2a00;
+  border-left: 4px solid #d29922;
+  padding: 12px 20px;
+  margin: 12px 24px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  color: #f0c14b;
+}
+.container { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+.tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+.tab {
+  padding: 10px 20px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.tab.active { background: #1f6feb; border-color: #1f6feb; color: white; }
+.card {
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.card h2 { font-size: 1.15rem; margin-bottom: 12px; color: #c9d1d9; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #21262d; }
+th { color: #8b949e; font-weight: 600; background: #0d1117; position: sticky; top: 0; }
+tr:hover { background: #21262d; }
+.positive { color: #3fb950; font-weight: 600; }
+.negative { color: #f85149; font-weight: 600; }
+.neutral { color: #8b949e; }
+.loading { text-align: center; padding: 40px; color: #8b949e; }
+.controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+button {
+  background: #238636;
+  color: white;
+  border: none;
+  padding: 10px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+button:hover { background: #2ea043; }
+button.secondary { background: #21262d; border: 1px solid #30363d; }
+input[type="number"] {
+  background: #0d1117;
+  border: 1px solid #30363d;
+  color: white;
+  padding: 8px 12px;
+  border-radius: 6px;
+  width: 120px;
+}
+.footer {
+  text-align: center;
+  padding: 20px;
+  color: #6e7681;
+  font-size: 0.8rem;
+  border-top: 1px solid #21262d;
+  margin-top: 40px;
+}
+@media (max-width: 768px) {
+  .header { padding: 16px; }
+  .container { padding: 12px; }
+  table { font-size: 0.8rem; }
+  th, td { padding: 8px 6px; }
+}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <h1>Gate 量化套利监控</h1>
+    <div class="status" id="status">正在连接...</div>
+  </div>
+  <div class="status" id="lastUpdate">最后更新: --</div>
+</div>
+
+<div class="warning">
+  <strong>风险提示：</strong>本网站仅使用 Gate.io 公开行情数据做机会扫描与模拟计算，<strong>不执行任何真实下单</strong>。套利存在滑点、手续费、延迟、流动性不足等风险，回测/监控结果不代表实盘收益。实盘交易请自行承担全部风险，建议先用小资金测试成熟工具（如 freqtrade）。
+</div>
+
+<div class="container">
+  <div class="tabs">
+    <div class="tab active" data-tab="tri">三角套利</div>
+    <div class="tab" data-tab="funding">资金费率</div>
+    <div class="tab" data-tab="basis">现货-合约基差</div>
+  </div>
+
+  <div class="controls">
+    <button onclick="refreshAll()">立即刷新</button>
+    <button class="secondary" onclick="toggleAuto()">自动刷新: <span id="autoLabel">开</span></button>
+    <label>最小利润阈值 (%)：<input type="number" id="minProfit" value="0.3" step="0.1" min="0"></label>
+    <label>手续费估算 (%)：<input type="number" id="fee" value="0.2" step="0.05" min="0"></label>
+  </div>
+
+  <div id="tri" class="panel">
+    <div class="card">
+      <h2>现货三角套利机会（USDT 基准）</h2>
+      <div id="triContent" class="loading">加载中...</div>
+    </div>
+  </div>
+
+  <div id="funding" class="panel" style="display:none;">
+    <div class="card">
+      <h2>永续合约资金费率排行（高正/高负）</h2>
+      <div id="fundingContent" class="loading">加载中...</div>
+    </div>
+  </div>
+
+  <div id="basis" class="panel" style="display:none;">
+    <div class="card">
+      <h2>现货 vs 永续合约基差（潜在套利）</h2>
+      <div id="basisContent" class="loading">加载中...</div>
+    </div>
+  </div>
+</div>
+
+<div class="footer">
+  数据来源：Gate.io 公开 API · 仅供学习与研究 · 不构成投资建议<br>
+  最后更新时间以页面显示为准 · 刷新间隔约 12 秒
+</div>
+
+<script>
+const SPOT_URL = 'https://api.gateio.ws/api/v4/spot/tickers';
+const FUTURES_URL = 'https://api.gateio.ws/api/v4/futures/usdt/tickers';
+
+let spotData = [];
+let futuresData = [];
+let autoRefresh = true;
+let timer = null;
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.style.display = 'none');
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.tab).style.display = 'block';
+  });
+});
+
+async function fetchData() {
+  try {
+    document.getElementById('status').textContent = '正在拉取数据...';
+    document.getElementById('status').className = 'status';
+    const [spotRes, futRes] = await Promise.all([
+      fetch(SPOT_URL),
+      fetch(FUTURES_URL)
+    ]);
+    if (!spotRes.ok || !futRes.ok) throw new Error('API error');
+    spotData = await spotRes.json();
+    futuresData = await futRes.json();
+    document.getElementById('status').textContent = '已连接 · 公开行情';
+    document.getElementById('status').className = 'status online';
+    document.getElementById('lastUpdate').textContent = '最后更新: ' + new Date().toLocaleTimeString('zh-CN');
+    renderAll();
+  } catch (e) {
+    document.getElementById('status').textContent = '连接失败，重试中...';
+    document.getElementById('status').className = 'status';
+    console.error(e);
+  }
+}
+
+function getMinProfit() {
+  return parseFloat(document.getElementById('minProfit').value) || 0.3;
+}
+function getFee() {
+  return parseFloat(document.getElementById('fee').value) || 0.2;
+}
+
+function renderTriangular() {
+  const minP = getMinProfit();
+  const fee = getFee() / 100;
+  const priceMap = {};
+  spotData.forEach(t => {
+    if (t.last && parseFloat(t.last) > 0) {
+      priceMap[t.currency_pair] = parseFloat(t.last);
+    }
+  });
+
+  const opportunities = [];
+  const bases = ['BTC', 'ETH', 'BNB', 'SOL', 'XRP', 'ADA', 'DOGE', 'DOT', 'AVAX', 'LINK'];
+  const quotes = ['USDT'];
+
+  const intermediates = ['BTC', 'ETH', 'USDT'];
+
+  Object.keys(priceMap).forEach(pair => {
+    const [base, quote] = pair.split('_');
+    if (quote !== 'USDT') return;
+    if (!bases.includes(base)) return;
+
+    intermediates.forEach(mid => {
+      if (mid === base || mid === 'USDT') return;
+      const pair1 = base + '_USDT';
+      const pair2 = base + '_' + mid;
+      const pair3 = mid + '_USDT';
+      if (!priceMap[pair1] || !priceMap[pair2] || !priceMap[pair3]) return;
+
+      const p1 = priceMap[pair1];
+      const p2 = priceMap[pair2];
+      const p3 = priceMap[pair3];
+
+      const after1 = 1 / p1;
+      const after2 = after1 * p2;
+      const after3 = after2 * p3;
+      const profit = (after3 - 1) * 100;
+      const net = profit - (fee * 3 * 100);
+
+      if (net > minP) {
+        opportunities.push({
+          path: `USDT → ${base} → ${mid} → USDT`,
+          profit: profit.toFixed(3),
+          net: net.toFixed(3),
+          prices: `${p1.toFixed(4)} / ${p2.toFixed(6)} / ${p3.toFixed(4)}`
+        });
+      }
+    });
+  });
+
+  opportunities.sort((a, b) => parseFloat(b.net) - parseFloat(a.net));
+  const top = opportunities.slice(0, 30);
+
+  if (top.length === 0) {
+    document.getElementById('triContent').innerHTML = '<p class="neutral">当前未发现超过阈值的三角套利机会（已扣除估算手续费）。可降低阈值或等待行情波动。</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>路径</th><th>毛利润%</th><th>净利润%</th><th>价格参考</th></tr></thead><tbody>';
+  top.forEach(o => {
+    html += `<tr>
+      <td>${o.path}</td>
+      <td class="${parseFloat(o.profit)>0?'positive':'negative'}">${o.profit}</td>
+      <td class="${parseFloat(o.net)>0?'positive':'negative'}">${o.net}</td>
+      <td class="neutral">${o.prices}</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('triContent').innerHTML = html;
+}
+
+function renderFunding() {
+  const list = futuresData
+    .filter(t => t.funding_rate && t.contract)
+    .map(t => ({
+      contract: t.contract,
+      rate: parseFloat(t.funding_rate),
+      ratePct: (parseFloat(t.funding_rate) * 100).toFixed(4),
+      apr: (parseFloat(t.funding_rate) * 100 * 3 * 365).toFixed(2),
+      last: t.last
+    }))
+    .sort((a, b) => Math.abs(b.rate) - Math.abs(a.rate))
+    .slice(0, 40);
+
+  if (list.length === 0) {
+    document.getElementById('fundingContent').innerHTML = '<p>暂无数据</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>合约</th><th>资金费率%</th><th>年化估算%</th><th>最新价</th></tr></thead><tbody>';
+  list.forEach(o => {
+    const cls = o.rate > 0 ? 'positive' : o.rate < 0 ? 'negative' : 'neutral';
+    html += `<tr>
+      <td>${o.contract}</td>
+      <td class="${cls}">${o.ratePct}</td>
+      <td class="${cls}">${o.apr}</td>
+      <td>${o.last || '--'}</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('fundingContent').innerHTML = html;
+}
+
+function renderBasis() {
+  const spotMap = {};
+  spotData.forEach(t => {
+    if (t.currency_pair && t.last) spotMap[t.currency_pair] = parseFloat(t.last);
+  });
+
+  const basisList = [];
+  futuresData.forEach(f => {
+    if (!f.contract || !f.last) return;
+    const pair = f.contract;
+    if (!spotMap[pair]) return;
+    const spot = spotMap[pair];
+    const fut = parseFloat(f.last);
+    const basis = ((fut - spot) / spot) * 100;
+    if (Math.abs(basis) > 0.1) {
+      basisList.push({
+        pair,
+        spot: spot.toFixed(4),
+        fut: fut.toFixed(4),
+        basis: basis.toFixed(3),
+        funding: f.funding_rate ? (parseFloat(f.funding_rate)*100).toFixed(4) : '--'
+      });
+    }
+  });
+
+  basisList.sort((a, b) => Math.abs(parseFloat(b.basis)) - Math.abs(parseFloat(a.basis)));
+  const top = basisList.slice(0, 30);
+
+  if (top.length === 0) {
+    document.getElementById('basisContent').innerHTML = '<p class="neutral">当前基差较小。</p>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>交易对</th><th>现货</th><th>永续</th><th>基差%</th><th>资金费率%</th></tr></thead><tbody>';
+  top.forEach(o => {
+    const cls = parseFloat(o.basis) > 0 ? 'positive' : 'negative';
+    html += `<tr>
+      <td>${o.pair}</td>
+      <td>${o.spot}</td>
+      <td>${o.fut}</td>
+      <td class="${cls}">${o.basis}</td>
+      <td>${o.funding}</td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  document.getElementById('basisContent').innerHTML = html;
+}
+
+function renderAll() {
+  renderTriangular();
+  renderFunding();
+  renderBasis();
+}
+
+function refreshAll() {
+  fetchData();
+}
+
+function toggleAuto() {
+  autoRefresh = !autoRefresh;
+  document.getElementById('autoLabel').textContent = autoRefresh ? '开' : '关';
+  if (autoRefresh) startTimer();
+  else clearInterval(timer);
+}
+
+function startTimer() {
+  clearInterval(timer);
+  timer = setInterval(fetchData, 12000);
+}
+
+// Init
+fetchData();
+startTimer();
+
+// Re-render on input change
+['minProfit', 'fee'].forEach(id => {
+  document.getElementById(id).addEventListener('change', renderAll);
+});
+</script>
+</body>
+</html>
